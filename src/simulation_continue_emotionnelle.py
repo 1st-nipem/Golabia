@@ -536,7 +536,6 @@ def animer_monde(nb_frames=160, interval_ms=130):
     fig, (ax_grid, ax_info) = plt.subplots(
         1, 2, figsize=(14, 6.5), gridspec_kw={"width_ratios": [1.15, 1]}
     )
-    plt.close(fig)
     couleurs_agents = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4"]
     markers_map = {"rond": "o", "carre": "s", "triangle": "^"}
     def update(frame):
@@ -572,11 +571,13 @@ def animer_monde(nb_frames=160, interval_ms=130):
             ax_grid.scatter(ag.pos[0], ag.pos[1], s=85, color=col, edgecolors="black", zorder=4)
         ax_info.clear()
         ax_info.axis("off")
-        lignes = [f"=== TOURS : {monde.tour} ===
-"]
+        lignes = [f"=== TOURS : {monde.tour} ===\n"]
         ax_info.text(0.01, 0.99, "".join(lignes), va="top", ha="left", fontsize=8.0, family="monospace")
     anim = FuncAnimation(fig, update, frames=nb_frames, interval=interval_ms, repeat=False)
     if IN_COLAB:
         display(HTML(anim.to_jshtml()))
+        plt.close(fig)
     else:
+        # Garder la figure ouverte pendant l'affichage pour que l'animation
+        # soit effectivement rendue avant la libération de l'objet FuncAnimation.
         plt.show()
