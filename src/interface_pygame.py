@@ -1,0 +1,306 @@
+"""Interface Pygame pour la simulation Golabia.
+
+Le moteur MondeDynamique2D reste celui du module de simulation existant.
+"""
+from __future__ import annotations
+
+import math
+import sys
+import pygame
+
+from src.simulation_continue_emotionnelle import (
+    HOME_POS,
+    HOME_RADIUS,
+    MODE_COULEURS_MONDE,
+    MondeDynamique2D,
+    WORLD_SIZE,
+)
+
+WINDOW_WIDTH = 1260
+WINDOW_HEIGHT = 850
+PANEL_WIDTH = 340
+BOTTOM_HEIGHT = 86
+FPS = 60
+STEP_INTERVAL_MS = 130
+
+BACKGROUND = (21, 25, 34)
+PANEL_BG = (29, 35, 46)
+MAP_BG = (245, 247, 250)
+GRID = (225, 229, 235)
+TEXT = (235, 239, 245)
+MUTED = (157, 168, 184)
+GREEN = (67, 181, 129)
+BLUE = (72, 132, 220)
+ORANGE = (230, 160, 65)
+RED = (213, 82, 82)
+AGENT_COLORS = [(230, 55, 91), (55, 175, 112), (65, 112, 220),
+                (235, 137, 54), (145, 82, 190)]
+SHAPE_NAMES = {"rond": "circle", "carre": "square", "triangle": "triangle"}
+
+
+def run_pygame():
+    pygame.init()
+    pygame.display.set_caption("Golabia — Simulation")
+    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.RESIZABLE)
+    clock = pygame.time.Clock()
+    font = pygame.font.SysFont("segoeui", 18)
+    small = pygame.font.SysFont("segoeui", 14)
+    tiny = pygame.font.SysFont("segoeui", 12)
+    title_font = pygame.font.SysFont("segoeui", 23, bold=True)
+    button_font = pygame.font.SysFont("segoeui", 16, bold=True)
+
+    monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+    running = True
+    paused = False
+    stopped = False
+    speed = 1.0
+    accumulator = 0
+    selected_id = None
+    context_menu = None
+    context_world_pos = None
+    status_message = "Simulation en cours"
+
+    def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
+        surface.blit(selected_font.render(str(text), True, color), (x, y))
+
+    def button_rects(width, height):
+        y = height - BOTTOM_HEIGHT + 20
+        return {
+            "play": pygame.Rect(24, y, 112, 44),
+            "pause": pygame.Rect(148, y, 112, 44),
+            "stop": pygame.Rect(272, y, 112, 44),
+            "slower": pygame.Rect(430, y, 44, 44),
+            "faster": pygame.Rect(482, y, 44, 44),
+        }
+
+    def map_rect_for(width, height):
+        return pygame.Rect(20, 20, width - PANEL_WIDTH - 50, height - BOTTOM_HEIGHT - 40)
+
+    def world_to_screen(pos, rect):
+        scale = min(rect.width, rect.height) / WORLD_SIZE
+        ox = rect.x + (rect.width - WORLD_SIZE * scale) / 2
+        oy = rect.y + (rect.height - WORLD_SIZE * scale) / 2
+        return int(ox + float(pos[0]) * scale), int(oy + (WORLD_SIZE - float(pos[1])) * scale)
+
+    def screen_to_world(point, rect):
+        scale = min(rect.width, rect.height) / WORLD_SIZE
+        ox = rect.x + (rect.width - WORLD_SIZE * scale) / 2
+        oy = rect.y + (rect.height - WORLD_SIZE * scale) / 2
+        x = (point[0] - ox) / scale
+        y = WORLD_SIZE - (point[1] - oy) / scale
+        return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
+
+    def draw_agent(surface, agent, rect):
+        color = AGENT_COLORS[agent.id % len(AGENT_COLORS)]
+        points = [world_to_screen(p, rect) for p in agent.trajectoire_visuelle]
+        if len(points) > 1:
+            pygame.draw.lines(surface, (*color, 120), False, points, 2)
+        center = world_to_screen(agent.pos, rect)
+        pygame.draw.circle(surface, color, center, 7)
+        pygame.draw.circle(surface, (25, 30, 40), center, 7, 1)
+
+    def draw_object(surface, obj, rect):
+        x, y = world_to_screen(obj["pos"], rect)
+        shape, _, size_name, _, _ = obj["attributs"]
+        radius = 8 if size_name == "petit" else 12
+        color = tuple(max(0, min(255, int(c * 255))) for c in obj["rgb"])
+        known = obj["id"] in monde.dictionnaire_objets
+        selected = obj["id"] == selected_id
+        border = (20, 25, 34) if known else (115, 122, 132)
+        width = 3 if selected else (2 if known else 1)
+        if shape == "carre":
+            pygame.draw.rect(surface, color, (x-radius, y-radius, radius*2, radius*2))
+            pygame.draw.rect(surface, border, (x-radius, y-radius, radius*2, radius*2), width)
+        elif shape == "triangle":
+            pts = [(x, y-radius-2), (x-radius-2, y+radius), (x+radius+2, y+radius)]
+            pygame.draw.polygon(surface, color, pts)
+            pygame.draw.polygon(surface, border, pts, width)
+        else:
+            pygame.draw.circle(surface, color, (x, y), radius)
+            pygame.draw.circle(surface, border, (x, y), radius, width)
+        if known:
+            label = " ".join(monde.dictionnaire_objets[obj["id"]]["mots"])
+        else:
+            rumour = next((r for r in monde.rumeurs if r["obj_id"] == obj["id"]), None)
+            label = " ".join(rumour["mots"]) if rumour else "?"
+        label_img = tiny.render(label, True, (38, 43, 52))
+        surface.blit(label_img, (x - label_img.get_width() // 2, y + radius + 3))
+
+    def draw_panel(surface, x, y, width, height):
+        pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
+        px = x + 22
+        py = y + 22
+        draw_text(surface, "GOLABIA", px, py, TEXT, title_font)
+        py += 42
+        draw_text(surface, "MONDE", px, py, MUTED, small)
+        py += 27
+        stats = [
+            ("Tour", monde.tour),
+            ("Agents", len(monde.agents)),
+            ("Objets", len(monde.objets)),
+            ("Objets appris", len(monde.dictionnaire_objets)),
+            ("Rumeurs", len(monde.rumeurs)),
+            ("Découvertes Zero-Shot", monde.nb_zero_shot),
+        ]
+        for label, value in stats:
+            draw_text(surface, label, px, py, MUTED, small)
+            value_img = font.render(str(value), True, TEXT)
+            surface.blit(value_img, (x + width - 24 - value_img.get_width(), py - 3))
+            py += 29
+        py += 12
+        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
+        py += 16
+        draw_text(surface, "AGENTS", px, py, MUTED, small)
+        py += 27
+        for agent in monde.agents:
+            color = AGENT_COLORS[agent.id % len(AGENT_COLORS)]
+            pygame.draw.circle(surface, color, (px + 6, py + 9), 5)
+            draw_text(surface, f"Agent {agent.id + 1}", px + 18, py, TEXT, small)
+            draw_text(surface, agent.mode, x + width - 112, py, MUTED, tiny)
+            py += 23
+        py += 10
+        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
+        py += 16
+        draw_text(surface, "APPRENTISSAGES RECENTS", px, py, MUTED, small)
+        py += 27
+        logs = monde.logs[-8:]
+        if not logs:
+            draw_text(surface, "Aucun apprentissage pour le moment.", px, py, MUTED, tiny)
+        for log in reversed(logs):
+            wrapped = log if len(log) <= 39 else log[:36] + "..."
+            draw_text(surface, wrapped, px, py, TEXT, tiny)
+            py += 19
+            if py > height - 18:
+                break
+
+    def draw():
+        width, height = screen.get_size()
+        screen.fill(BACKGROUND)
+        map_rect = map_rect_for(width, height)
+        pygame.draw.rect(screen, MAP_BG, map_rect, border_radius=8)
+        inner = map_rect.inflate(-26, -26)
+        scale = min(inner.width, inner.height) / WORLD_SIZE
+        ox = inner.x + (inner.width - WORLD_SIZE * scale) / 2
+        oy = inner.y + (inner.height - WORLD_SIZE * scale) / 2
+        world_area = pygame.Rect(int(ox), int(oy), int(WORLD_SIZE * scale), int(WORLD_SIZE * scale))
+        for tick in range(0, int(WORLD_SIZE) + 1, 10):
+            gx = world_area.x + int(tick * scale)
+            gy = world_area.y + int(tick * scale)
+            pygame.draw.line(screen, GRID, (gx, world_area.y), (gx, world_area.bottom), 1)
+            pygame.draw.line(screen, GRID, (world_area.x, gy), (world_area.right, gy), 1)
+        home = world_to_screen(HOME_POS, inner)
+        pygame.draw.circle(screen, (245, 211, 76), home, max(5, int(HOME_RADIUS * scale)), 0)
+        pygame.draw.circle(screen, (190, 151, 37), home, max(5, int(HOME_RADIUS * scale)), 2)
+        for obj in monde.objets:
+            draw_object(screen, obj, inner)
+        for agent in monde.agents:
+            draw_agent(screen, agent, inner)
+
+        panel_x = width - PANEL_WIDTH
+        draw_panel(screen, panel_x, 0, PANEL_WIDTH, height - BOTTOM_HEIGHT)
+        pygame.draw.rect(screen, (17, 21, 29), (0, height - BOTTOM_HEIGHT, width, BOTTOM_HEIGHT))
+        rects = button_rects(width, height)
+        controls = [
+            ("play", "Play", GREEN if paused or stopped else (48, 112, 83)),
+            ("pause", "Pause", ORANGE if not paused and not stopped else (112, 88, 48)),
+            ("stop", "Stop", RED),
+        ]
+        for key, label, color in controls:
+            r = rects[key]
+            pygame.draw.rect(screen, color, r, border_radius=7)
+            screen.blit(button_font.render(label, True, (255, 255, 255)),
+                        (r.centerx - button_font.size(label)[0] // 2, r.centery - 10))
+        for key, label in (("slower", "−"), ("faster", "+")):
+            r = rects[key]
+            pygame.draw.rect(screen, BLUE, r, border_radius=7)
+            screen.blit(title_font.render(label, True, (255, 255, 255)),
+                        (r.centerx - 7, r.centery - 14))
+        draw_text(screen, f"Vitesse : {speed:g}x", 545, height - BOTTOM_HEIGHT + 31, TEXT, small)
+        draw_text(screen, status_message, 690, height - BOTTOM_HEIGHT + 31, MUTED, small)
+
+        if context_menu:
+            mx, my = context_menu.topleft
+            pygame.draw.rect(screen, (35, 42, 55), context_menu, border_radius=6)
+            pygame.draw.rect(screen, (95, 108, 128), context_menu, 1, border_radius=6)
+            draw_text(screen, "Ajouter un objet", mx + 10, my + 8, TEXT, small)
+            draw_text(screen, "Supprimer sélection", mx + 10, my + 36,
+                      TEXT if selected_id else MUTED, small)
+        pygame.display.flip()
+
+    while running:
+        dt = clock.tick(FPS)
+        width, height = screen.get_size()
+        map_rect = map_rect_for(width, height)
+        inner = map_rect.inflate(-26, -26)
+        rects = button_rects(width, height)
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.VIDEORESIZE:
+                screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_SPACE:
+                    paused = not paused
+                    stopped = False
+                elif event.key == pygame.K_ESCAPE:
+                    context_menu = None
+                elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
+                    speed = min(8.0, speed * 2)
+                elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                    speed = max(0.25, speed / 2)
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    if context_menu and context_menu.collidepoint(event.pos):
+                        choice = event.pos[1] - context_menu.y
+                        if choice < 30 and context_world_pos is not None:
+                            wx, wy = context_world_pos
+                            monde.ajouter_objet(pos=(wx, wy))
+                            status_message = "Objet ajouté"
+                        elif choice >= 30 and selected_id:
+                            monde.supprimer_objet(selected_id)
+                            selected_id = None
+                            status_message = "Objet supprimé"
+                        context_menu = None
+                        continue
+                    context_menu = None
+                    if rects["play"].collidepoint(event.pos):
+                        paused = False
+                        stopped = False
+                        status_message = "Simulation en cours"
+                    elif rects["pause"].collidepoint(event.pos):
+                        paused = True
+                        status_message = "Simulation en pause"
+                    elif rects["stop"].collidepoint(event.pos):
+                        stopped = True
+                        paused = True
+                        status_message = "Simulation arrêtée — Play pour reprendre"
+                    elif rects["slower"].collidepoint(event.pos):
+                        speed = max(0.25, speed / 2)
+                    elif rects["faster"].collidepoint(event.pos):
+                        speed = min(8.0, speed * 2)
+                    elif inner.collidepoint(event.pos):
+                        world_pos = screen_to_world(event.pos, inner)
+                        if monde.objets:
+                            nearest = min(monde.objets,
+                                          key=lambda o: math.dist(o["pos"], world_pos))
+                            selected_id = nearest["id"] if math.dist(nearest["pos"], world_pos) <= 7 else None
+                elif event.button == 3 and inner.collidepoint(event.pos):
+                    context_world_pos = screen_to_world(event.pos, inner)
+                    context_menu = pygame.Rect(min(event.pos[0], width - 205),
+                                               min(event.pos[1], height - BOTTOM_HEIGHT - 70),
+                                               190, 64)
+
+        if not paused and not stopped:
+            accumulator += int(dt * speed)
+            while accumulator >= STEP_INTERVAL_MS:
+                monde.step()
+                accumulator -= STEP_INTERVAL_MS
+        draw()
+
+    pygame.quit()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_pygame())
