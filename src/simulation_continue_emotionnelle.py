@@ -10,6 +10,7 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button
 
 try:
+    import google.colab  # noqa: F401
     from IPython.display import HTML, display
     IN_COLAB = True
 except ImportError:
