@@ -7,6 +7,7 @@ import torch.nn as nn
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.animation import FuncAnimation
+from matplotlib.widgets import Button
 
 try:
     from IPython.display import HTML, display
@@ -304,6 +305,82 @@ class MondeDynamique2D:
                 "rgb": c_rgb,
             })
 
+    def ajouter_objet(self, pos=None):
+        """Ajoute un objet avec des attributs tirés au hasard."""
+        palettes = {
+            "MULTICOLORE": [
+                ("rouge_cerise", [0.92, 0.08, 0.12]),
+                ("rouge_framboise", [0.85, 0.12, 0.28]),
+                ("bleu_cobalt", [0.10, 0.25, 0.90]),
+                ("bleu_ciel", [0.20, 0.45, 0.95]),
+                ("jaune_or", [0.95, 0.82, 0.10]),
+                ("vert_emeraude", [0.12, 0.78, 0.30]),
+            ]
+        }
+        palette = palettes.get(self.mode_couleurs, palettes["MULTICOLORE"])
+        if pos is None:
+            while True:
+                pos = np.array([
+                    random.uniform(12.0, WORLD_SIZE - 12.0),
+                    random.uniform(12.0, WORLD_SIZE - 12.0),
+                ], dtype=np.float32)
+                if np.linalg.norm(pos - HOME_POS) > 22.0:
+                    break
+        else:
+            pos = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
+
+        formes = list(FORMES_BASE)
+        mouvements = list(MOUVEMENTS_BASE)
+        deplacements = list(DEPLACEMENTS_BASE)
+        f_nom = random.choice(formes)
+        c_nom, c_rgb = random.choice(palette)
+        t_nom = random.choice(["petit", "grand"])
+        t_val = random.uniform(0.15, 0.28) if t_nom == "petit" else random.uniform(0.80, 0.95)
+        m_nom = random.choice(mouvements)
+        d_nom = random.choice(deplacements)
+        vitesse = 0.0 if d_nom == "immobile" else (1.8 if d_nom == "lent" else 5.2)
+        angle = random.uniform(0, 2 * math.pi)
+        vel = np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * vitesse
+        capteur = (
+            FORMES_BASE[f_nom] + c_rgb + [t_val]
+            + [MOUVEMENTS_BASE[m_nom]] + [DEPLACEMENTS_BASE[d_nom]]
+        )
+        prochains_ids = [
+            int(obj["id"].split("_")[1])
+            for obj in self.objets
+            if obj["id"].startswith("OBJ_") and obj["id"].split("_")[1].isdigit()
+        ]
+        obj_id = f"OBJ_{max(prochains_ids, default=0) + 1}"
+        nouvel_objet = {
+            "id": obj_id,
+            "pos": pos.copy(),
+            "pos_base": pos.copy(),
+            "vel": vel,
+            "phase": random.uniform(0, 2 * math.pi),
+            "attributs": (f_nom, c_nom, t_nom, m_nom, d_nom),
+            "capteur": capteur,
+            "rgb": c_rgb,
+        }
+        self.objets.append(nouvel_objet)
+        return obj_id
+
+    def supprimer_objet(self, obj_id):
+        """Supprime un objet et les connaissances qui lui sont associées."""
+        objet_present = any(obj["id"] == obj_id for obj in self.objets)
+        if not objet_present:
+            return False
+        self.objets = [obj for obj in self.objets if obj["id"] != obj_id]
+        self.dictionnaire_objets.pop(obj_id, None)
+        self.rumeurs = [r for r in self.rumeurs if r["obj_id"] != obj_id]
+        for agent in self.agents:
+            if agent.cible_rumeur and agent.cible_rumeur.get("obj_id") == obj_id:
+                agent.cible_rumeur = None
+                agent.trajet_planifie = []
+                agent.mode = "RETOUR"
+            if agent.decouverte and agent.decouverte[0] == obj_id:
+                agent.decouverte = None
+        return True
+
     def mettre_a_jour_objets(self):
         for obj in self.objets:
             _, _, _, m_nom, d_nom = obj["attributs"]
@@ -531,20 +608,75 @@ class MondeDynamique2D:
                 epochs=25,
             )
 
-def animer_monde(nb_frames=160, interval_ms=130):
+def animer_monde(nb_frames=None, interval_ms=130):
     monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
-    fig, (ax_grid, ax_info) = plt.subplots(
-        1, 2, figsize=(14, 6.5), gridspec_kw={"width_ratios": [1.15, 1]}
-    )
+    fig, ax_grid = plt.subplots(figsize=(9, 8))
+    fig.subplots_adjust(top=0.88)
     couleurs_agents = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4"]
     markers_map = {"rond": "o", "carre": "s", "triangle": "^"}
+    objet_selectionne = [None]
+    position_ajout = [None]
+
+    # Le menu est masqué jusqu'au clic droit sur la carte.
+    ax_menu_add = fig.add_axes([0.69, 0.91, 0.14, 0.055])
+    ax_menu_remove = fig.add_axes([0.84, 0.91, 0.14, 0.055])
+    bouton_ajouter = Button(ax_menu_add, "Ajouter ici")
+    bouton_supprimer = Button(ax_menu_remove, "Supprimer")
+    ax_menu_add.set_visible(False)
+    ax_menu_remove.set_visible(False)
+
+    def fermer_menu():
+        ax_menu_add.set_visible(False)
+        ax_menu_remove.set_visible(False)
+        fig.canvas.draw_idle()
+
+    def ajouter_depuis_menu(event):
+        if position_ajout[0] is not None:
+            monde.ajouter_objet(position=position_ajout[0])
+        fermer_menu()
+
+    def supprimer_depuis_menu(event):
+        if objet_selectionne[0] is not None:
+            monde.supprimer_objet(objet_selectionne[0])
+            objet_selectionne[0] = None
+        fermer_menu()
+
+    bouton_ajouter.on_clicked(ajouter_depuis_menu)
+    bouton_supprimer.on_clicked(supprimer_depuis_menu)
+
+    def gerer_clic(event):
+        if event.inaxes is not ax_grid or event.xdata is None or event.ydata is None:
+            return
+        position = np.array([event.xdata, event.ydata], dtype=np.float32)
+        if event.button == 1:
+            if monde.objets:
+                distances = [
+                    float(np.linalg.norm(obj["pos"] - position))
+                    for obj in monde.objets
+                ]
+                index = int(np.argmin(distances))
+                objet_selectionne[0] = (
+                    monde.objets[index]["id"]
+                    if distances[index] <= 7.0 else None
+                )
+                fig.canvas.draw_idle()
+        elif event.button == 3:
+            position_ajout[0] = position
+            ax_menu_add.set_visible(True)
+            ax_menu_remove.set_visible(True)
+            fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("button_press_event", gerer_clic)
+
     def update(frame):
         monde.step()
         ax_grid.clear()
         ax_grid.set_xlim(0, WORLD_SIZE)
         ax_grid.set_ylim(0, WORLD_SIZE)
+        ax_grid.set_aspect("equal", adjustable="box")
         ax_grid.grid(True, color="#e8e8e8", linewidth=0.7)
-        ax_grid.set_title(f"Monde 150x150 | Tour {monde.tour}/{nb_frames} | Zero-Shot IA: {monde.nb_zero_shot}")
+        ax_grid.set_title(f"Monde 150x150 | Tour {monde.tour}")
+        ax_grid.set_xlabel("Clic gauche : sélectionner un objet | Clic droit : menu")
         home_circle = patches.Circle(HOME_POS, HOME_RADIUS, color="#ffe119", alpha=0.45, zorder=1)
         ax_grid.add_patch(home_circle)
         for obj in monde.objets:
@@ -553,9 +685,12 @@ def animer_monde(nb_frames=160, interval_ms=130):
             f_nom, _, t_nom, m_nom, d_nom = obj["attributs"]
             taille_px = 110 if t_nom == "petit" else 260
             valide = obj_id in monde.dictionnaire_objets
+            selectionne = obj_id == objet_selectionne[0]
             ax_grid.scatter(
                 ox, oy, s=taille_px, marker=markers_map[f_nom], color=obj["rgb"],
-                edgecolors="black" if valide else "gray", linewidths=2.0 if valide else 0.9, alpha=1.0 if valide else 0.55, zorder=3
+                edgecolors="black" if (valide or selectionne) else "gray",
+                linewidths=3.0 if selectionne else (2.0 if valide else 0.9),
+                alpha=1.0 if valide or selectionne else 0.55, zorder=3
             )
             if valide:
                 label = " ".join(monde.dictionnaire_objets[obj_id]["mots"])
@@ -569,15 +704,16 @@ def animer_monde(nb_frames=160, interval_ms=130):
             if len(trace) > 1:
                 ax_grid.plot(trace[:, 0], trace[:, 1], color=col, alpha=0.45, linewidth=1.6, zorder=2)
             ax_grid.scatter(ag.pos[0], ag.pos[1], s=85, color=col, edgecolors="black", zorder=4)
-        ax_info.clear()
-        ax_info.axis("off")
-        lignes = [f"=== TOURS : {monde.tour} ===\n"]
-        ax_info.text(0.01, 0.99, "".join(lignes), va="top", ha="left", fontsize=8.0, family="monospace")
-    anim = FuncAnimation(fig, update, frames=nb_frames, interval=interval_ms, repeat=False)
+
+    # Sur PC, frames=None laisse tourner l'animation sans limite.
+    # Dans Colab, to_jshtml nécessite un nombre fini d'images.
+    frames = (nb_frames or 160) if IN_COLAB else None
+    anim = FuncAnimation(
+        fig, update, frames=frames, interval=interval_ms,
+        repeat=not IN_COLAB, cache_frame_data=False
+    )
     if IN_COLAB:
         display(HTML(anim.to_jshtml()))
         plt.close(fig)
     else:
-        # Garder la figure ouverte pendant l'affichage pour que l'animation
-        # soit effectivement rendue avant la libération de l'objet FuncAnimation.
         plt.show()
