@@ -572,8 +572,7 @@ def animer_monde(nb_frames=160, interval_ms=130):
             ax_grid.scatter(ag.pos[0], ag.pos[1], s=85, color=col, edgecolors="black", zorder=4)
         ax_info.clear()
         ax_info.axis("off")
-        lignes = [f"=== TOURS : {monde.tour} ===
-"]
+        lignes = [f"=== TOURS : {monde.tour} ===\n"]
         ax_info.text(0.01, 0.99, "".join(lignes), va="top", ha="left", fontsize=8.0, family="monospace")
     anim = FuncAnimation(fig, update, frames=nb_frames, interval=interval_ms, repeat=False)
     if IN_COLAB:
