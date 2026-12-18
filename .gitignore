@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.config/
+sample_data/
+.ipynb_checkpoints/
