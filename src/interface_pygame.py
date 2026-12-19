@@ -8,7 +8,7 @@ import math
 import sys
 import pygame
 
-from src.simulation_continue_emotionnelle import (
+from src.monde import (
     HOME_POS,
     HOME_RADIUS,
     MODE_COULEURS_MONDE,
