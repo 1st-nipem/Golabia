@@ -34,7 +34,7 @@ class Agent:
         self.decouverte = None
 
     def budget_pas_dynamique(self, tour):
-        base = 3 + tour // 15
+        base = (3 + tour // 15) * (0.75 + self.genome.get("vitesse_max") * 0.5)
         mod_emotion = 0.5 + self.emotions.confiance
         return int(np.clip(round(base * mod_emotion), 2, 14))
 
@@ -292,7 +292,7 @@ class MondeDynamique2D:
         angle = random.uniform(0, 2 * math.pi)
         vel = np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * vitesse
         capteur = (
-            FORMES_BASE[f_nom] + c_rgb + [t_val]
+            forme_sensorielle(f_nom) + c_rgb + [t_val]
             + [MOUVEMENTS_BASE[m_nom]] + [DEPLACEMENTS_BASE[d_nom]]
         )
         prochains_ids = [
@@ -623,6 +623,7 @@ class MondeDynamique2D:
             zone = self.zone_at(ag.pos)
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
             cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
+            cout *= 0.75 + ag.genome.get("metabolisme") * 0.5
             ag.energie = float(np.clip(
                 ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))
