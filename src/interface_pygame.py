@@ -262,6 +262,8 @@ def run_pygame():
             pygame.draw.circle(screen, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
         for tribu in monde.tribus:
             home = world_to_screen(tribu.home, inner)
+            rayon_territoire = max(8, int(RAYON_TERRITOIRE_TRIBU * scale))
+            pygame.draw.circle(screen, tribu.couleur, home, rayon_territoire, 1)
             rayon_home = max(5, int(HOME_RADIUS * scale))
             pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
