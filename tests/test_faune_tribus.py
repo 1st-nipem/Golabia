@@ -15,6 +15,7 @@ def test_world_initializes_mobile_fauna_with_herbivores_and_predators():
 
 def test_herbivore_grazes_and_recovers_energy():
     world = MondeDynamique2D()
+    world.agents = []
     plant = world.plantes[0]
     plant.energie = 60.0
     plant.mettre_a_jour_taille()
@@ -51,6 +52,7 @@ def test_fauna_predator_can_attack_kiklos_when_no_herbivore_is_nearby():
     world.faune.animaux = [predator]
     agent = world.agents[0]
     predator.pos = agent.pos.copy()
+    predator.energie = 20.0
     predator.cooldown_attaque = 0
     health_before = agent.sante
     energy_before = agent.energie
