@@ -12,6 +12,8 @@ from src.cerveaux.emotionnel import CerveauEmotionnel
 from src.cerveaux.vlm import VisionLanguageBrain, entrainer_vlm
 from src.nourriture import generer_plantes
 from src.genetique import Genome, forme_sensorielle, crossover, muter
+from src.faune import Faune
+from src.tribus import Tribu
 
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
@@ -23,6 +25,8 @@ class Agent:
         rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
         self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
         self.cooldown_reproduction = 0
+        self.cooldown_predation = 0
+        self.tribu_id = None
         self.pos = np.asarray(pos, dtype=np.float32).copy() if pos is not None else HOME_POS.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
@@ -160,6 +164,13 @@ class MondeDynamique2D:
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
         self.prochain_agent_id = len(self.agents)
+        self.faune = Faune(self)
+        self.tribus = [
+            Tribu(0, "Aube", (218, 164, 75), (0.25, 0.65, 0.55)),
+            Tribu(1, "Crépuscule", (105, 145, 205), (0.75, 0.45, 0.65)),
+        ]
+        for agent in self.agents:
+            self.tribus[agent.id % len(self.tribus)].accueillir(agent)
         self.rumeurs = []
         self.dictionnaire_objets = {}
         self.prototypes_sensoriels = []
@@ -227,6 +238,9 @@ class MondeDynamique2D:
         )
         self.prochain_agent_id += 1
         self.agents.append(enfant)
+        tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
+        tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
+        tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
         self.logs.append(
             f"[T{self.tour}] Naissance agent {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
@@ -255,7 +269,8 @@ class MondeDynamique2D:
 
     def predateur_percu(self, agent):
         """Détecte un prédateur proche sans confondre les objets d'apprentissage avec une menace."""
-        for predateur in self.predateurs:
+        predateurs = list(self.predateurs) + list(self.faune.predateurs)
+        for predateur in predateurs:
             position = getattr(predateur, "pos", None)
             if position is None:
                 continue
@@ -507,10 +522,36 @@ class MondeDynamique2D:
         self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
 
+    def _tenter_predation_kiklos(self):
+        """Les agents agressifs peuvent chasser un rival d'une autre tribu, à coût élevé."""
+        for chasseur in self.agents:
+            if chasseur.cooldown_predation > 0:
+                chasseur.cooldown_predation -= 1
+            if chasseur.genome.get("agressivite") < 0.78 or chasseur.energie < 28.0:
+                continue
+            cibles = [
+                cible for cible in self.agents
+                if cible is not chasseur and cible.est_vivant()
+                and cible.tribu_id != chasseur.tribu_id
+                and float(np.linalg.norm(cible.pos - chasseur.pos)) <= 5.0
+                and cible.genome.get("defense") < chasseur.genome.get("force")
+            ]
+            if not cibles or chasseur.cooldown_predation > 0:
+                continue
+            cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
+            chasseur.energie = max(0.0, chasseur.energie - 12.0)
+            degats = 10.0 * (1.0 - 0.65 * cible.genome.get("defense"))
+            cible.sante = max(0.0, cible.sante - degats)
+            cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
+            chasseur.cooldown_predation = 45
+            self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
+
     def step(self):
         self.tour += 1
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
+        self.faune.mettre_a_jour(self)
+        self._tenter_predation_kiklos()
         nouvelle_donnee = False
         agents_morts = []
         for ag in self.agents:
@@ -553,6 +594,13 @@ class MondeDynamique2D:
                                 self.lexique_emergent["taille"][t_n] = mots_valides[2]
                                 self.lexique_emergent["mouvement"][m_n] = mots_valides[3]
                                 self.lexique_emergent["deplacement"][d_n] = mots_valides[4]
+                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                if tribu_locale:
+                                    for categorie, attribut, mot in zip(
+                                        ("forme", "couleur", "taille", "mouvement", "deplacement"),
+                                        (f_n, c_n, t_n, m_n, d_n), mots_valides,
+                                    ):
+                                        tribu_locale.apprendre(categorie, attribut, mot)
                                 self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin)
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
