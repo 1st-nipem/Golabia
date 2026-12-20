@@ -5,7 +5,6 @@ import random
 import numpy as np
 
 from src.constantes import HOME_POS, POPULATION_MAX
-from src.genetique import Genome
 from src.monde import Agent, MondeDynamique2D
 
 
