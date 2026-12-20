@@ -4,6 +4,7 @@ import math
 import random
 
 import numpy as np
+import torch
 
 from src.constantes import *  # noqa: F401,F403
 from src.cerveaux.emotionnel import CerveauEmotionnel
@@ -14,6 +15,7 @@ class Agent:
         self.id = agent_id
         self.pos = HOME_POS.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
+        self.energie = ENERGIE_INITIALE
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -34,9 +36,86 @@ class Agent:
         self.decouverte = None
         self.mode = "REPOS"
 
+
+class Zone:
+    """Zone climatique de première classe : ses propriétés sont appliquées, pas décoratives."""
+
+    def __init__(self, zone_id, nom, centre, rayon, temperature, humidite, fertilite):
+        self.id = zone_id
+        self.nom = nom
+        self.centre = np.asarray(centre, dtype=np.float32)
+        self.rayon = float(rayon)
+        self.temperature = float(temperature)
+        self.humidite = float(humidite)
+        self.fertilite = float(fertilite)
+        r = 90 + 110 * self.temperature - 40 * self.humidite
+        g = 70 + 60 * self.humidite + 30 * (1.0 - self.temperature)
+        b = 210 - 130 * self.temperature - 60 * self.humidite
+        self.couleur = tuple(int(np.clip(v, 0, 255)) for v in (r, g, b))
+
+
+class Obstacle:
+    """Entité infranchissable (cercle). Types : rocher, eau."""
+
+    def __init__(self, obstacle_id, pos, rayon, type_obstacle):
+        self.id = obstacle_id
+        self.pos = np.asarray(pos, dtype=np.float32)
+        self.rayon = float(rayon)
+        self.type = type_obstacle
+
+    def contient(self, pos, marge=0.0):
+        return float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - self.pos)) <= self.rayon + marge
+
+
+def generer_zones(nb_zones=NB_ZONES):
+    """Génère les zones climatiques en grille 3x2 couvrant le monde."""
+    zones = []
+    cols, rows = 3, 2
+    rayon = math.hypot(WORLD_SIZE / cols, WORLD_SIZE / rows) * 0.85
+    idx = 0
+    for r in range(rows):
+        for c in range(cols):
+            centre = ((c + 0.5) * WORLD_SIZE / cols, (r + 0.5) * WORLD_SIZE / rows)
+            temperature = random.uniform(0.0, 1.0)
+            humidite = random.uniform(0.0, 1.0)
+            fertilite = float(np.clip(
+                0.2 + 0.8 * humidite * (1.0 - abs(temperature - 0.5) * 2.0), 0.05, 1.0
+            ))
+            zones.append(Zone(
+                idx, ZONE_NOMS[idx % len(ZONE_NOMS)], centre, rayon,
+                temperature, humidite, fertilite,
+            ))
+            idx += 1
+    return zones
+
+
+def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE):
+    """Génère les obstacles par zone, en évitant le Home et les chevauchements."""
+    obstacles = []
+    oid = 0
+    for zone in zones:
+        for _ in range(nb_par_zone):
+            for _try in range(30):
+                angle = random.uniform(0, 2 * math.pi)
+                dist = random.uniform(6.0, zone.rayon * 0.8)
+                pos = zone.centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * dist
+                if np.linalg.norm(pos - HOME_POS) < HOME_RADIUS + 14.0:
+                    continue
+                rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
+                if any(float(np.linalg.norm(pos - o.pos)) < rayon + o.rayon + 6.0 for o in obstacles):
+                    continue
+                obstacles.append(Obstacle(oid, pos, rayon, random.choice(OBSTACLE_TYPES)))
+                oid += 1
+                break
+    return obstacles
+
+
 class MondeDynamique2D:
     def __init__(self, mode_couleurs=MODE_COULEURS_MONDE):
         self.mode_couleurs = mode_couleurs
+        self.tour = 0
+        self.zones = generer_zones()
+        self.obstacles = generer_obstacles(self.zones)
         self.objets = []
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
@@ -52,7 +131,26 @@ class MondeDynamique2D:
         self.nb_zero_shot = 0
         self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
         self.optimizer = torch.optim.Adam(self.cerveau.parameters(), lr=0.008)
-        self.tour = 0
+
+    def zone_at(self, pos):
+        """Zone la plus proche d'une position."""
+        return min(self.zones, key=lambda z: float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - z.centre)))
+
+    def luminosite(self):
+        """Luminosité L(t) continue : 0 (nuit noire) à 1 (plein jour), transitions douces."""
+        p = (self.tour % DUREE_CYCLE_JOURNUIT) / DUREE_CYCLE_JOURNUIT
+        jf, a = FRACTION_JOUR, AUBE_CREPUSCULE
+        if p < a:
+            return p / a
+        if p < jf - a:
+            return 1.0
+        if p < jf:
+            return 1.0 - (p - (jf - a)) / a
+        return 0.0
+
+    def position_libre(self, pos, marge=0.0):
+        """False si la position tombe dans un obstacle."""
+        return not any(ob.contient(pos, marge) for ob in self.obstacles)
 
     def _generer_objets(self):
         if self.mode_couleurs == "MULTICOLORE":
@@ -81,7 +179,9 @@ class MondeDynamique2D:
                     random.uniform(12.0, WORLD_SIZE - 12.0)
                 ], dtype=np.float32)
                 if np.linalg.norm(pos - HOME_POS) > 22.0:
-                    break
+                    # Spawn biaisé : les zones fertiles accueillent plus d'objets.
+                    if random.random() < 0.25 + 0.75 * self.zone_at(pos).fertilite:
+                        break
             f_nom = formes_keys[i % len(formes_keys)]
             c_nom, c_rgb = palette[i % len(palette)]
             t_nom = "petit" if i % 2 == 0 else "grand"
@@ -125,7 +225,8 @@ class MondeDynamique2D:
                     random.uniform(12.0, WORLD_SIZE - 12.0),
                 ], dtype=np.float32)
                 if np.linalg.norm(pos - HOME_POS) > 22.0:
-                    break
+                    if random.random() < 0.25 + 0.75 * self.zone_at(pos).fertilite:
+                        break
         else:
             pos = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
 
@@ -197,6 +298,10 @@ class MondeDynamique2D:
                         obj["vel"][axis] *= -1.0
                 if np.linalg.norm(nouvelle_pos - HOME_POS) < 16.0:
                     obj["vel"] *= -1.0
+                if not self.position_libre(nouvelle_pos):
+                    # Obstacle infranchissable : demi-tour.
+                    obj["vel"] *= -1.0
+                    nouvelle_pos = obj["pos"] + obj["vel"]
                 obj["pos"] = np.clip(obj["pos"] + obj["vel"], 8.0, WORLD_SIZE - 8.0)
             elif m_nom != "statique":
                 amp = 0.8 if m_nom == "oscille" else 1.8
@@ -337,7 +442,9 @@ class MondeDynamique2D:
                 if ag.chemin_aller:
                     derniere_dir = ag.chemin_aller.pop()
                     pas = DIRECTIONS[INVERSE_DIR[derniere_dir]] * AGENT_STEP_SIZE
-                    ag.pos = np.clip(ag.pos + pas, 4.0, WORLD_SIZE - 4.0)
+                    nouvelle_pos = np.clip(ag.pos + pas, 4.0, WORLD_SIZE - 4.0)
+                    if self.position_libre(nouvelle_pos):
+                        ag.pos = nouvelle_pos
                 else:
                     vect_home = HOME_POS - ag.pos
                     norm = np.linalg.norm(vect_home)
@@ -347,7 +454,9 @@ class MondeDynamique2D:
                 if ag.trajet_planifie:
                     d = ag.trajet_planifie.pop(0)
                     nouvelle_pos = ag.pos + DIRECTIONS[d] * AGENT_STEP_SIZE
-                    if 4.0 <= nouvelle_pos[0] <= WORLD_SIZE - 4.0 and 4.0 <= nouvelle_pos[1] <= WORLD_SIZE - 4.0:
+                    if (4.0 <= nouvelle_pos[0] <= WORLD_SIZE - 4.0
+                            and 4.0 <= nouvelle_pos[1] <= WORLD_SIZE - 4.0
+                            and self.position_libre(nouvelle_pos)):
                         ag.pos = nouvelle_pos
                         ag.chemin_aller.append(d)
                     else:
@@ -375,7 +484,9 @@ class MondeDynamique2D:
                     dirs_valides = []
                     for d, vec in DIRECTIONS.items():
                         np_pos = ag.pos + vec * AGENT_STEP_SIZE
-                        if 5.0 <= np_pos[0] <= WORLD_SIZE - 5.0 and 5.0 <= np_pos[1] <= WORLD_SIZE - 5.0:
+                        if (5.0 <= np_pos[0] <= WORLD_SIZE - 5.0
+                                and 5.0 <= np_pos[1] <= WORLD_SIZE - 5.0
+                                and self.position_libre(np_pos)):
                             if not ag.chemin_aller or d != INVERSE_DIR[ag.chemin_aller[-1]]:
                                 dirs_valides.append(d)
                     if dirs_valides and len(ag.chemin_aller) < ag.budget_pas_dynamique(self.tour):
@@ -402,6 +513,13 @@ class MondeDynamique2D:
                                     ag.mode = "RETOUR"
                     else:
                         ag.mode = "RETOUR"
+            # Effets de zone : coût de déplacement climatique, gain selon fertilité.
+            zone = self.zone_at(ag.pos)
+            extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
+            cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
+            ag.energie = float(np.clip(
+                ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout, 0.0, ENERGIE_MAX
+            ))
             ag.trajectoire_visuelle.append(ag.pos.copy())
             if len(ag.trajectoire_visuelle) > 8:
                 ag.trajectoire_visuelle.pop(0)

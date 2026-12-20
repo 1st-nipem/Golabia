@@ -141,6 +141,7 @@ def run_pygame():
             ("Objets appris", len(monde.dictionnaire_objets)),
             ("Rumeurs", len(monde.rumeurs)),
             ("Découvertes Zero-Shot", monde.nb_zero_shot),
+            ("Luminosité", f"{monde.luminosite():.2f}"),
         ]
         for label, value in stats:
             draw_text(surface, label, px, py, MUTED, small)
@@ -211,11 +212,21 @@ def run_pygame():
         ox = inner.x + (inner.width - WORLD_SIZE * scale) / 2
         oy = inner.y + (inner.height - WORLD_SIZE * scale) / 2
         world_area = pygame.Rect(int(ox), int(oy), int(WORLD_SIZE * scale), int(WORLD_SIZE * scale))
+        prev_clip = screen.get_clip()
+        screen.set_clip(map_rect)
+        for zone in monde.zones:
+            cz = world_to_screen(zone.centre, inner)
+            pygame.draw.circle(screen, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
         for tick in range(0, int(WORLD_SIZE) + 1, 10):
             gx = world_area.x + int(tick * scale)
             gy = world_area.y + int(tick * scale)
             pygame.draw.line(screen, GRID, (gx, world_area.y), (gx, world_area.bottom), 1)
             pygame.draw.line(screen, GRID, (world_area.x, gy), (world_area.right, gy), 1)
+        for ob in monde.obstacles:
+            oc = world_to_screen(ob.pos, inner)
+            couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
+            pygame.draw.circle(screen, couleur_ob, oc, max(2, int(ob.rayon * scale)), 0)
+            pygame.draw.circle(screen, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
         home = world_to_screen(HOME_POS, inner)
         pygame.draw.circle(screen, (245, 211, 76), home, max(5, int(HOME_RADIUS * scale)), 0)
         pygame.draw.circle(screen, (190, 151, 37), home, max(5, int(HOME_RADIUS * scale)), 2)
@@ -223,6 +234,13 @@ def run_pygame():
             draw_object(screen, obj, inner)
         for agent in monde.agents:
             draw_agent(screen, agent, inner)
+
+        luminosite = monde.luminosite()
+        if luminosite < 0.999:
+            veil = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+            veil.fill((8, 10, 24, int((1.0 - luminosite) * 150)))
+            screen.blit(veil, (0, 0))
+        screen.set_clip(prev_clip)
 
         panel_x = width - PANEL_WIDTH
         draw_panel(screen, panel_x, 0, PANEL_WIDTH, height - BOTTOM_HEIGHT)

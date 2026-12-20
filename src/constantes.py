@@ -1,5 +1,6 @@
 """Constantes partagées : monde, directions et vocabulaire de tokens."""
 
+import math
 import string
 
 import numpy as np
@@ -60,3 +61,22 @@ ALL_TOKENS = SPECIAL_TOKENS + DIR_TOKENS + TWO_LETTERS_LOW + TWO_LETTERS_UP
 TOKEN_TO_ID = {tok: i for i, tok in enumerate(ALL_TOKENS)}
 ID_TO_TOKEN = {i: tok for i, tok in enumerate(ALL_TOKENS)}
 VOCAB_SIZE = len(ALL_TOKENS)
+
+# --- Phase 1 : zones climatiques & cycle jour/nuit ---
+NB_ZONES = 6
+ZONE_NOMS = ["Marais", "Prairie", "Désert", "Forêt", "Toundra", "Savane"]
+DUREE_CYCLE_JOURNUIT = 600      # tours par cycle complet
+FRACTION_JOUR = 2.0 / 3.0       # journée ≈ 2/3 du cycle, nuit ≈ 1/3
+AUBE_CREPUSCULE = 0.10          # fraction du cycle pour chaque transition douce
+ENERGIE_INITIALE = 100.0
+ENERGIE_MAX = 150.0
+COUT_DEPLACEMENT_PAR_PAS = 0.30
+COUT_CLIMAT_EXTRA = 0.9         # coût supplémentaire si climat extrême
+SEUIL_CLIMAT_EXTREME = 0.30     # écart à 0.5 considéré comme extrême
+GAIN_FERTILITE_PAR_PAS = 0.05   # gain passif proportionnel à la fertilité de la zone
+
+# --- Phase 2 : obstacles infranchissables ---
+NB_OBSTACLES_PAR_ZONE = 2
+OBSTACLE_TYPES = ["rocher", "eau"]
+OBSTACLE_RAYON_MIN = 4.0
+OBSTACLE_RAYON_MAX = 9.0
