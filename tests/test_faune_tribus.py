@@ -210,3 +210,16 @@ def test_tribal_density_pressure_increases_exploration_budget():
     assert tribe.densite() > 0.0
     assert tribe.pression_surpopulation > 0.0
     assert agent.budget_pas_dynamique(20) > budget_initial
+
+
+def test_agent_recognizes_the_signature_of_a_nearby_foreign_tribe():
+    world = MondeDynamique2D()
+    observer, member = world.agents[0], world.agents[1]
+    observer.pos = np.asarray([70.0, 70.0], dtype=np.float32)
+    member.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    foreign = next(t for t in world.tribus if t.id == member.tribu_id)
+    foreign.signature = member.signature_sociale()
+
+    world._mettre_a_jour_reconnaissance_tribale()
+
+    assert foreign.id in observer.tribus_reconnues
