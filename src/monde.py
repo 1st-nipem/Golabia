@@ -785,6 +785,9 @@ class MondeDynamique2D:
                 ag.trajectoire_visuelle.pop(0)
         if agents_morts:
             morts_uniques = {id(agent) for agent in agents_morts}
+            for agent in agents_morts:
+                for tribu in self.tribus:
+                    tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
         if nouvelle_donnee:
             entrainer_vlm(
