@@ -54,6 +54,8 @@ def test_fauna_predator_can_attack_kiklos_when_no_herbivore_is_nearby():
     predator.pos = agent.pos.copy()
     predator.energie = 20.0
     predator.cooldown_attaque = 0
+    agent.genome.set("defense", 0.0)
+    agent.genome.set("vitesse_max", 0.0)
     health_before = agent.sante
     energy_before = agent.energie
 
