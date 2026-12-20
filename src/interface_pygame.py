@@ -162,6 +162,9 @@ def run_pygame():
             emo = agent.emotions
             emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
             draw_text(surface, emotional_line, px + 18, py, MUTED, tiny)
+            py += 15
+            survival_line = f"Energie {agent.energie:.0f}  Santé {agent.sante:.0f}  Âge {agent.age}/{agent.longevite}"
+            draw_text(surface, survival_line, px + 18, py, MUTED, tiny)
             py += 20
         py += 4
         pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
