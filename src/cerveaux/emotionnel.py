@@ -4,6 +4,9 @@ import random
 
 import numpy as np
 
+from src.constantes import WORLD_SIZE
+
+
 class CerveauEmotionnel:
     def __init__(self):
         self.confiance = random.uniform(0.45, 0.70)
