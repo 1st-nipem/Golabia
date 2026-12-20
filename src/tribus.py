@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU
+from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU, SEUIL_DENSITE_TRIBU
 
 
 _SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa")
@@ -68,7 +68,9 @@ class Tribu:
         return len(self.membres) / max(1.0, surface)
 
     def mettre_a_jour_pression(self):
-        self.pression_surpopulation = max(0.0, len(self.membres) / max(1, self.capacite) - 1.0)
+        pression_population = len(self.membres) / max(1, self.capacite) - 1.0
+        pression_densite = self.densite() / SEUIL_DENSITE_TRIBU - 1.0
+        self.pression_surpopulation = max(0.0, pression_population, pression_densite)
 
     def signature_perceptible(self):
         return self.couleur
