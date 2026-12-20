@@ -36,7 +36,7 @@ INVERSE_DIR = {
 def format_chemin(chemin):
     return "-".join(d.replace("DIR_", "") for d in chemin)
 
-SENSORY_DIM = 9
+SENSORY_DIM = 8
 FORMES_BASE = {
     "rond":     [1.0, 0.0, 0.0],
     "carre":    [0.0, 1.0, 0.0],
@@ -100,3 +100,5 @@ DEGATS_CLIMAT_PAR_PAS = 0.10
 AGE_MAX_DEFAUT = 18000
 STRESS_REVEIL = 0.12
 RAYON_PERCEPTION_PREDATEUR = 18.0
+TAUX_MUTATION = 0.04
+AMPLITUDE_MUTATION = 0.08
