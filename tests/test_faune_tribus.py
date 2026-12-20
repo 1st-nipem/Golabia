@@ -160,3 +160,53 @@ def test_explorer_can_found_a_distinct_tribal_home():
     assert np.allclose(founded.home, agent.pos)
     assert agent.id in founded.membres
     assert agent.id not in origin.membres
+
+
+
+def test_cross_tribe_meeting_contaminates_local_lexicons():
+    world = MondeDynamique2D()
+    first, second = world.agents[0], world.agents[1]
+    first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
+    second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    tribe_a = next(t for t in world.tribus if t.id == first.tribu_id)
+    tribe_b = next(t for t in world.tribus if t.id == second.tribu_id)
+    tribe_a.apprendre("forme", "triangle", "vo")
+
+    world._echanger_lexiques()
+
+    assert tribe_b.lexique_partage["forme"]["triangle"] == "vo"
+
+
+def test_high_tribal_cohesion_prevents_intra_tribe_predation():
+    world = MondeDynamique2D()
+    hunter, target = world.agents[0], world.agents[2]
+    world.agents = [hunter, target]
+    target.tribu_id = hunter.tribu_id
+    hunter.pos = np.asarray([70.0, 70.0], dtype=np.float32)
+    target.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    hunter.genome.set("agressivite", 1.0)
+    hunter.genome.set("cohesion_tribu", 1.0)
+    hunter.genome.set("altruisme", 1.0)
+    hunter.energie = 30.0
+    target_health = target.sante
+    hunter_energy = hunter.energie
+    world.faune.animaux = []
+
+    world._tenter_predation_kiklos()
+
+    assert target.sante == target_health
+    assert hunter.energie == hunter_energy
+
+
+def test_tribal_density_pressure_increases_exploration_budget():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    tribe = next(t for t in world.tribus if t.id == agent.tribu_id)
+    budget_initial = agent.budget_pas_dynamique(20)
+    tribe.membres.update(range(100, 100 + tribe.capacite * 5))
+    tribe.mettre_a_jour_pression()
+    agent.pression_surpopulation = tribe.pression_surpopulation
+
+    assert tribe.densite() > 0.0
+    assert tribe.pression_surpopulation > 0.0
+    assert agent.budget_pas_dynamique(20) > budget_initial
