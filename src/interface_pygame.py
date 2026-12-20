@@ -16,6 +16,7 @@ from src.monde import (
     MondeDynamique2D,
     WORLD_SIZE,
 )
+from src.constantes import RAYON_TERRITOIRE_TRIBU
 
 WINDOW_WIDTH = 1260
 WINDOW_HEIGHT = 850
