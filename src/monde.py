@@ -73,11 +73,8 @@ class Agent:
         return self.energie - energie_avant, self.sante - sante_avant
 
     def signature_sociale(self):
-        return (
-            self.genome.get("couleur_peau"),
-            self.genome.get("cohesion_tribu"),
-            self.genome.get("sociabilite"),
-        )
+        """Signature visuelle héritée, normalisée pour la reconnaissance."""
+        return tuple(channel / 255.0 for channel in self.couleur_lignee)
 
     def reset_a_home(self):
         self.pos = self.home_pos.copy()
@@ -558,7 +555,7 @@ class MondeDynamique2D:
         if len(self.tribus) >= 6:
             return
         for agent in self.agents:
-            if agent.mode != "EXPLORE":
+            if agent.mode not in ("EXPLORE", "RETOUR"):
                 continue
             tribu_origine = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu_origine is None:
@@ -567,7 +564,12 @@ class MondeDynamique2D:
             if distance < DISTANCE_FONDATION_HOME:
                 continue
             zone = self.zone_at(agent.pos)
-            if zone.fertilite < FERTILITE_MIN_HOME or not self.position_libre(agent.pos, marge=HOME_RADIUS):
+            homes_proches = any(
+                float(np.linalg.norm(agent.pos - tribu.home)) < HOME_RADIUS * 2.5
+                for tribu in self.tribus
+            )
+            if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
+                    or not self.position_libre(agent.pos, marge=HOME_RADIUS)):
                 continue
             nouvelle = Tribu(
                 self.prochaine_tribu_id,
