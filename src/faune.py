@@ -7,13 +7,21 @@ import random
 import numpy as np
 
 from src.constantes import (
-    BONUS_DEFENSE_COMBAT, COUT_ATTAQUE_RATEE, DEGATS_ATTAQUE_RATEE,
-    HOME_POS, NB_HERBIVORES, RAYON_FUITE_ANIMAL, WORLD_SIZE,
+    BONUS_DEFENSE_COMBAT,
+    COUT_ATTAQUE_RATEE,
+    DEGATS_ATTAQUE_RATEE,
+    GAIN_ENERGIE_PREDATION,
+    HOME_POS,
+    NB_HERBIVORES,
+    NB_PREDATEURS_FAUNE,
+    RAYON_FUITE_ANIMAL,
+    SEUIL_FAMINE_PREDATION,
+    WORLD_SIZE,
 )
 
 
 class AnimalFaune:
-    """Animal autonome : proie mobile ou prédateur opportuniste."""
+    """Animal autonome : herbivore mobile ou prédateur opportuniste."""
 
     def __init__(self, animal_id, pos, espece="herbivore", carnivore=False):
         self.id = str(animal_id)
@@ -55,7 +63,62 @@ class AnimalFaune:
             vecteur = self._direction_aleatoire()
         else:
             vecteur /= distance
-        self._deplacer_vers(self.pos + vecteur * 12.0, monde, vitesse=self.vitesse * (1.0 + self.fuite))
+        self._deplacer_vers(
+            self.pos + vecteur * 12.0, monde,
+            vitesse=self.vitesse * (1.0 + self.fuite),
+        )
+
+    def _manger_plante_proche(self, monde):
+        plantes = sorted(
+            monde.plantes,
+            key=lambda plante: float(np.linalg.norm(plante.pos - self.pos)),
+        )
+        if not plantes:
+            return False
+        plante = plantes[0]
+        distance = float(np.linalg.norm(plante.pos - self.pos))
+        if distance <= self.rayon + 2.0:
+            gain = min(self.valeur_nutritive, float(plante.recolter()))
+            self.energie = min(100.0, self.energie + gain)
+            return gain > 0.0
+        if distance <= 24.0:
+            self._deplacer_vers(plante.pos, monde)
+            return True
+        return False
+
+    def _attaquer_herbivore(self, cible, monde):
+        distance = float(np.linalg.norm(cible.pos - self.pos))
+        if distance > self.rayon + cible.rayon + 1.0:
+            self._deplacer_vers(cible.pos, monde)
+            return
+        if self.cooldown_attaque > 0:
+            return
+        cible.sante = max(0.0, cible.sante - 18.0)
+        self.energie = min(100.0, self.energie + self.valeur_nutritive * GAIN_ENERGIE_PREDATION)
+        self.cooldown_attaque = 24
+        monde.logs.append(f"[T{monde.tour}] {self.espece} chasse {cible.espece} ({cible.id})")
+
+    def _attaquer_agent(self, cible, monde):
+        distance = float(np.linalg.norm(cible.pos - self.pos))
+        if distance > self.rayon + 2.0:
+            self._deplacer_vers(cible.pos, monde)
+            return
+        if self.cooldown_attaque > 0:
+            return
+        puissance = self.taille * 0.9
+        defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
+        if puissance > defense:
+            degats = 7.0 * (1.0 - 0.55 * cible.genome.get("defense"))
+            cible.sante = max(0.0, cible.sante - degats)
+            cible.energie = max(0.0, cible.energie - 3.5)
+            cible.emotions.calme = max(0.0, cible.emotions.calme - 0.08)
+            self.energie = min(100.0, self.energie + 8.0)
+            monde.logs.append(f"[T{monde.tour}] {self.espece} attaque l'agent {cible.id + 1}")
+        else:
+            self.energie = max(0.0, self.energie - COUT_ATTAQUE_RATEE)
+            self.sante = max(0.0, self.sante - DEGATS_ATTAQUE_RATEE)
+            monde.logs.append(f"[T{monde.tour}] {self.espece} échoue à attaquer l'agent {cible.id + 1}")
+        self.cooldown_attaque = 18
 
     def mettre_a_jour(self, monde):
         if self.cooldown_attaque > 0:
@@ -63,35 +126,39 @@ class AnimalFaune:
         self.energie = max(0.0, self.energie - (0.025 if self.carnivore else 0.008))
 
         if self.carnivore:
-            vivants = [agent for agent in monde.agents if agent.est_vivant()]
-            cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
-            if cible is not None and float(np.linalg.norm(cible.pos - self.pos)) < 34.0:
-                self.cible_id = cible.id
-                self._deplacer_vers(cible.pos, monde)
-                if float(np.linalg.norm(cible.pos - self.pos)) <= self.rayon + 2.0 and self.cooldown_attaque == 0:
-                    puissance = self.taille * 0.9
-                    defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
-                    if puissance > defense:
-                        degats = 7.0 * (1.0 - 0.55 * cible.genome.get("defense"))
-                        cible.sante = max(0.0, cible.sante - degats)
-                        cible.energie = max(0.0, cible.energie - 3.5)
-                        self.energie = min(100.0, self.energie + 8.0)
-                        monde.logs.append(f"[T{monde.tour}] {self.espece} attaque l'agent {cible.id + 1}")
-                    else:
-                        self.energie = max(0.0, self.energie - COUT_ATTAQUE_RATEE)
-                        self.sante = max(0.0, self.sante - DEGATS_ATTAQUE_RATEE)
-                        monde.logs.append(f"[T{monde.tour}] {self.espece} échoue à attaquer l'agent {cible.id + 1}")
-                    self.cooldown_attaque = 18
+            herbivores = [
+                animal for animal in monde.faune.herbivores
+                if animal is not self and animal.sante > 0.0 and animal.energie > 0.0
+            ]
+            proie = min(
+                herbivores,
+                key=lambda animal: float(np.linalg.norm(animal.pos - self.pos)),
+                default=None,
+            )
+            if proie is not None and float(np.linalg.norm(proie.pos - self.pos)) < 42.0:
+                self.cible_id = proie.id
+                self._attaquer_herbivore(proie, monde)
                 return
 
+            # Les Kiklos restent des proies opportunistes, mais la chasse
+            # est plus risquée contre leurs défenses génétiques.
+            vivants = [agent for agent in monde.agents if agent.est_vivant()]
+            cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
+            if (self.energie < SEUIL_FAMINE_PREDATION and cible is not None
+                    and float(np.linalg.norm(cible.pos - self.pos)) < 34.0):
+                self.cible_id = str(cible.id)
+                self._attaquer_agent(cible, monde)
+                return
         else:
             menaces = [
                 agent for agent in monde.agents
                 if float(np.linalg.norm(agent.pos - self.pos)) < RAYON_FUITE_ANIMAL
             ]
             if menaces:
-                menace = min(menaces, key=lambda a: float(np.linalg.norm(a.pos - self.pos)))
+                menace = min(menaces, key=lambda agent: float(np.linalg.norm(agent.pos - self.pos)))
                 self._fuir(menace.pos, monde)
+                return
+            if self._manger_plante_proche(monde):
                 return
 
         self.cible_id = None
@@ -111,7 +178,7 @@ class AnimalFaune:
 class Faune:
     """Population animale et mise à jour des interactions trophiques."""
 
-    def __init__(self, monde, nb_herbivores=NB_HERBIVORES, nb_predateurs=3):
+    def __init__(self, monde, nb_herbivores=NB_HERBIVORES, nb_predateurs=NB_PREDATEURS_FAUNE):
         self.animaux = []
         self.prochain_id = 0
         for index in range(nb_herbivores):
@@ -120,16 +187,21 @@ class Faune:
             self._ajouter(monde, "canide", True, index)
 
     def _ajouter(self, monde, espece, carnivore, index):
+        pos = None
         for _ in range(100):
-            pos = np.asarray([
+            candidate = np.asarray([
                 random.uniform(8.0, WORLD_SIZE - 8.0),
                 random.uniform(8.0, WORLD_SIZE - 8.0),
             ], dtype=np.float32)
-            if np.linalg.norm(pos - HOME_POS) > 18.0 and monde.position_libre(pos, marge=3.0):
+            if np.linalg.norm(candidate - HOME_POS) > 18.0 and monde.position_libre(candidate, marge=3.0):
+                pos = candidate
                 break
+        if pos is None:
+            return None
         animal = AnimalFaune(f"FAU_{self.prochain_id}", pos, espece, carnivore)
         self.prochain_id += 1
         self.animaux.append(animal)
+        return animal
 
     @property
     def predateurs(self):
@@ -140,13 +212,13 @@ class Faune:
         return [animal for animal in self.animaux if not animal.carnivore]
 
     def mettre_a_jour(self, monde):
-        for animal in self.animaux:
-            animal.mettre_a_jour(monde)
+        for animal in list(self.animaux):
+            if animal in self.animaux:
+                animal.mettre_a_jour(monde)
         self.animaux = [
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
         ]
-        # La population de proies se renouvelle lorsque la pression de chasse reste faible.
         if (monde.tour % 120 == 0 and len(self.herbivores) < NB_HERBIVORES
-                and len(self.predateurs) <= 3):
+                and len(self.predateurs) <= NB_PREDATEURS_FAUNE):
             self._ajouter(monde, "herbivore", False, self.prochain_id)
