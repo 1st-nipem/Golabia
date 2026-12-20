@@ -105,8 +105,8 @@ class MondeDynamique2D:
                 "rgb": c_rgb,
             })
 
-    def ajouter_objet(self, pos=None):
-        """Ajoute un objet avec des attributs tirés au hasard."""
+    def ajouter_objet(self, pos=None, attributs=None):
+        """Ajoute un objet avec des attributs choisis ou aléatoires."""
         palettes = {
             "MULTICOLORE": [
                 ("rouge_cerise", [0.92, 0.08, 0.12]),
@@ -129,15 +129,21 @@ class MondeDynamique2D:
         else:
             pos = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
 
+        attributs = attributs or {}
         formes = list(FORMES_BASE)
         mouvements = list(MOUVEMENTS_BASE)
         deplacements = list(DEPLACEMENTS_BASE)
-        f_nom = random.choice(formes)
-        c_nom, c_rgb = random.choice(palette)
-        t_nom = random.choice(["petit", "grand"])
+        f_nom = attributs.get("forme") or random.choice(formes)
+        couleurs_disponibles = {nom: rgb for nom, rgb in palette}
+        c_nom = attributs.get("couleur")
+        if c_nom not in couleurs_disponibles:
+            c_nom, c_rgb = random.choice(palette)
+        else:
+            c_rgb = couleurs_disponibles[c_nom]
+        t_nom = attributs.get("taille") or random.choice(["petit", "grand"])
         t_val = random.uniform(0.15, 0.28) if t_nom == "petit" else random.uniform(0.80, 0.95)
-        m_nom = random.choice(mouvements)
-        d_nom = random.choice(deplacements)
+        m_nom = attributs.get("mouvement") or random.choice(mouvements)
+        d_nom = attributs.get("deplacement") or random.choice(deplacements)
         vitesse = 0.0 if d_nom == "immobile" else (1.8 if d_nom == "lent" else 5.2)
         angle = random.uniform(0, 2 * math.pi)
         vel = np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * vitesse

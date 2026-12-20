@@ -52,12 +52,12 @@ def run_pygame():
     monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
     running = True
     paused = False
-    stopped = False
     speed = 1.0
     accumulator = 0
     selected_id = None
     context_menu = None
     context_world_pos = None
+    creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
     status_message = "Simulation en cours"
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
@@ -68,7 +68,7 @@ def run_pygame():
         return {
             "play": pygame.Rect(24, y, 112, 44),
             "pause": pygame.Rect(148, y, 112, 44),
-            "stop": pygame.Rect(272, y, 112, 44),
+            "reset": pygame.Rect(272, y, 112, 44),
             "slower": pygame.Rect(430, y, 44, 44),
             "faster": pygame.Rect(482, y, 44, 44),
         }
@@ -154,22 +154,50 @@ def run_pygame():
         py += 27
         for agent in monde.agents:
             color = AGENT_COLORS[agent.id % len(AGENT_COLORS)]
-            pygame.draw.circle(surface, color, (px + 6, py + 9), 5)
-            draw_text(surface, f"Agent {agent.id + 1}", px + 18, py, TEXT, small)
-            draw_text(surface, agent.mode, x + width - 112, py, MUTED, tiny)
-            py += 23
-        py += 10
+            pygame.draw.circle(surface, color, (px + 6, py + 8), 5)
+            draw_text(surface, f"Agent {agent.id + 1} · {agent.mode}", px + 18, py, TEXT, tiny)
+            py += 17
+            emo = agent.emotions
+            emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
+            draw_text(surface, emotional_line, px + 18, py, MUTED, tiny)
+            py += 20
+        py += 4
         pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
-        py += 16
+        py += 12
+        draw_text(surface, "VOCABULAIRE", px, py, MUTED, small)
+        py += 22
+        vocabulary = set()
+        categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+        for category in categories:
+            for attribute, word in monde.lexique_emergent.get(category, {}).items():
+                vocabulary.add((str(attribute), str(word)))
+        objects_by_id = {obj["id"]: obj for obj in monde.objets}
+        for obj_id, learned in monde.dictionnaire_objets.items():
+            obj = objects_by_id.get(obj_id)
+            if obj:
+                for attribute, word in zip(obj["attributs"], learned["mots"]):
+                    vocabulary.add((str(attribute), str(word)))
+        if vocabulary:
+            for attribute, word in sorted(vocabulary, key=lambda pair: (pair[0], pair[1])):
+                draw_text(surface, f"{attribute} = {word}", px, py, TEXT, tiny)
+                py += 16
+                if py > height - 105:
+                    break
+        else:
+            draw_text(surface, "Aucun mot appris pour le moment.", px, py, MUTED, tiny)
+            py += 16
+        py += 5
+        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
+        py += 10
         draw_text(surface, "APPRENTISSAGES RECENTS", px, py, MUTED, small)
-        py += 27
-        logs = monde.logs[-8:]
+        py += 21
+        logs = monde.logs[-3:]
         if not logs:
             draw_text(surface, "Aucun apprentissage pour le moment.", px, py, MUTED, tiny)
         for log in reversed(logs):
             wrapped = log if len(log) <= 39 else log[:36] + "..."
             draw_text(surface, wrapped, px, py, TEXT, tiny)
-            py += 19
+            py += 16
             if py > height - 18:
                 break
 
@@ -201,9 +229,9 @@ def run_pygame():
         pygame.draw.rect(screen, (17, 21, 29), (0, height - BOTTOM_HEIGHT, width, BOTTOM_HEIGHT))
         rects = button_rects(width, height)
         controls = [
-            ("play", "Play", GREEN if paused or stopped else (48, 112, 83)),
-            ("pause", "Pause", ORANGE if not paused and not stopped else (112, 88, 48)),
-            ("stop", "Stop", RED),
+            ("play", "Play", GREEN if paused else (48, 112, 83)),
+            ("pause", "Pause", ORANGE if not paused else (112, 88, 48)),
+            ("reset", "Reset", RED),
         ]
         for key, label, color in controls:
             r = rects[key]
@@ -222,9 +250,13 @@ def run_pygame():
             mx, my = context_menu.topleft
             pygame.draw.rect(screen, (35, 42, 55), context_menu, border_radius=6)
             pygame.draw.rect(screen, (95, 108, 128), context_menu, 1, border_radius=6)
-            draw_text(screen, "Ajouter un objet", mx + 10, my + 8, TEXT, small)
-            draw_text(screen, "Supprimer sélection", mx + 10, my + 36,
-                      TEXT if selected_id else MUTED, small)
+            draw_text(screen, "CARACTERISTIQUES DE L'OBJET", mx + 10, my + 8, TEXT, tiny)
+            rows = [("Forme", "forme"), ("Couleur", "couleur"), ("Taille", "taille"), ("Mouvement", "mouvement"), ("Déplacement", "deplacement")]
+            for idx, (label, key) in enumerate(rows):
+                draw_text(screen, f"{label} : {creation_choices[key]}", mx + 10, my + 31 + idx * 25, TEXT, tiny)
+            pygame.draw.line(screen, (95, 108, 128), (mx + 8, my + 157), (mx + context_menu.width - 8, my + 157), 1)
+            draw_text(screen, "Créer l'objet", mx + 10, my + 165, GREEN, small)
+            draw_text(screen, "Supprimer sélection", mx + 10, my + 194, TEXT if selected_id else MUTED, tiny)
         pygame.display.flip()
 
     while running:
@@ -242,7 +274,6 @@ def run_pygame():
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_SPACE:
                     paused = not paused
-                    stopped = False
                 elif event.key == pygame.K_ESCAPE:
                     context_menu = None
                 elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
@@ -253,28 +284,43 @@ def run_pygame():
                 if event.button == 1:
                     if context_menu and context_menu.collidepoint(event.pos):
                         choice = event.pos[1] - context_menu.y
-                        if choice < 30 and context_world_pos is not None:
+                        rows = [
+                            ("forme", ("rond", "carre", "triangle")),
+                            ("couleur", ("rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude")),
+                            ("taille", ("petit", "grand")),
+                            ("mouvement", ("statique", "oscille", "vibre")),
+                            ("deplacement", ("immobile", "lent", "rapide")),
+                        ]
+                        if 27 <= choice < 152:
+                            row_index = min(4, (choice - 27) // 25)
+                            key, options = rows[row_index]
+                            current = options.index(creation_choices[key]) if creation_choices[key] in options else 0
+                            creation_choices[key] = options[(current + 1) % len(options)]
+                        elif 157 <= choice < 191 and context_world_pos is not None:
                             wx, wy = context_world_pos
-                            monde.ajouter_objet(pos=(wx, wy))
-                            status_message = "Objet ajouté"
-                        elif choice >= 30 and selected_id:
+                            monde.ajouter_objet(pos=(wx, wy), attributs=creation_choices.copy())
+                            status_message = "Objet créé avec les caractéristiques choisies"
+                            context_menu = None
+                        elif choice >= 191 and selected_id:
                             monde.supprimer_objet(selected_id)
                             selected_id = None
                             status_message = "Objet supprimé"
-                        context_menu = None
+                            context_menu = None
                         continue
                     context_menu = None
                     if rects["play"].collidepoint(event.pos):
                         paused = False
-                        stopped = False
                         status_message = "Simulation en cours"
                     elif rects["pause"].collidepoint(event.pos):
                         paused = True
                         status_message = "Simulation en pause"
-                    elif rects["stop"].collidepoint(event.pos):
-                        stopped = True
-                        paused = True
-                        status_message = "Simulation arrêtée — Play pour reprendre"
+                    elif rects["reset"].collidepoint(event.pos):
+                        monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+                        accumulator = 0
+                        paused = False
+                        selected_id = None
+                        context_menu = None
+                        status_message = "Simulation réinitialisée — tour 0"
                     elif rects["slower"].collidepoint(event.pos):
                         speed = max(0.25, speed / 2)
                     elif rects["faster"].collidepoint(event.pos):
@@ -287,11 +333,12 @@ def run_pygame():
                             selected_id = nearest["id"] if math.dist(nearest["pos"], world_pos) <= 7 else None
                 elif event.button == 3 and inner.collidepoint(event.pos):
                     context_world_pos = screen_to_world(event.pos, inner)
-                    context_menu = pygame.Rect(min(event.pos[0], width - 205),
-                                               min(event.pos[1], height - BOTTOM_HEIGHT - 70),
-                                               190, 64)
+                    creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
+                    menu_x = min(event.pos[0], width - 285)
+                    menu_y = min(event.pos[1], height - BOTTOM_HEIGHT - 230)
+                    context_menu = pygame.Rect(max(5, menu_x), max(5, menu_y), 270, 225)
 
-        if not paused and not stopped:
+        if not paused:
             accumulator += int(dt * speed)
             while accumulator >= STEP_INTERVAL_MS:
                 monde.step()
