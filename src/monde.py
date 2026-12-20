@@ -597,32 +597,69 @@ class MondeDynamique2D:
                     agent.tribus_reconnues.add(tribu.id)
 
     def _tenter_predation_kiklos(self):
-        """Les agents agressifs peuvent chasser un rival d'une autre tribu, à coût élevé."""
+        """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
         for chasseur in self.agents:
             if chasseur.cooldown_predation > 0:
                 chasseur.cooldown_predation -= 1
-            if chasseur.genome.get("agressivite") < 0.78 or chasseur.energie < 28.0:
+            if (chasseur.cooldown_predation > 0
+                    or chasseur.energie > SEUIL_FAMINE_PREDATION
+                    or chasseur.genome.get("agressivite") < 0.78):
                 continue
+
+            puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
+            proies_animales = [
+                animal for animal in self.faune.herbivores
+                if float(np.linalg.norm(animal.pos - chasseur.pos)) <= 5.0
+            ]
+            if proies_animales:
+                proie = min(proies_animales, key=lambda animal: animal.energie)
+                defense_proie = proie.fuite + proie.vitesse * BONUS_DEFENSE_COMBAT
+                if puissance > defense_proie:
+                    self.faune.animaux.remove(proie)
+                    gain = min(25.0, proie.valeur_nutritive * proie.taille * GAIN_ENERGIE_PREDATION)
+                    chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
+                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} chasse {proie.espece}")
+                else:
+                    chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
+                    chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
+                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à chasser {proie.espece}")
+                chasseur.cooldown_predation = 30
+                continue
+
             cibles = [
                 cible for cible in self.agents
                 if cible is not chasseur and cible.est_vivant()
-                and cible.tribu_id != chasseur.tribu_id
                 and float(np.linalg.norm(cible.pos - chasseur.pos)) <= 5.0
-                and cible.genome.get("defense") < chasseur.genome.get("force")
             ]
-            if not cibles or chasseur.cooldown_predation > 0:
+            if not cibles:
                 continue
             cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
-            chasseur.energie = max(0.0, chasseur.energie - 12.0)
-            degats = 10.0 * (1.0 - 0.65 * cible.genome.get("defense"))
-            cible.sante = max(0.0, cible.sante - degats)
-            # Une proie défensive peut blesser son agresseur : la chasse
-            # entre Kiklos expose donc réellement les deux individus.
-            riposte = 5.0 * cible.genome.get("defense") * (1.0 - 0.5 * chasseur.genome.get("defense"))
-            chasseur.sante = max(0.0, chasseur.sante - riposte)
+            intra_tribu = cible.tribu_id == chasseur.tribu_id
+            if intra_tribu:
+                frein = 0.28 * (
+                    chasseur.genome.get("cohesion_tribu") + chasseur.genome.get("altruisme")
+                )
+                if chasseur.genome.get("agressivite") < 0.88 + frein:
+                    continue
+
+            defense = (
+                cible.genome.get("defense")
+                + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
+            )
+            if puissance > defense:
+                degats = 9.0 * cible.genome.get("taille") * (1.0 - 0.55 * cible.genome.get("defense"))
+                cible.sante = max(0.0, cible.sante - degats)
+                transfert = min(cible.energie, 12.0 * cible.genome.get("taille"))
+                cible.energie -= transfert
+                chasseur.energie = min(ENERGIE_MAX, chasseur.energie + transfert * GAIN_ENERGIE_PREDATION)
+                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
+            else:
+                chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
+                chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
+                cible.sante = max(0.0, cible.sante - 1.0)
+                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à attaquer l'agent {cible.id + 1}")
             cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
             chasseur.cooldown_predation = 45
-            self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
 
     def step(self):
         self.tour += 1
