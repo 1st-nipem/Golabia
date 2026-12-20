@@ -490,7 +490,19 @@ class MondeDynamique2D:
                             if not ag.chemin_aller or d != INVERSE_DIR[ag.chemin_aller[-1]]:
                                 dirs_valides.append(d)
                     if dirs_valides and len(ag.chemin_aller) < ag.budget_pas_dynamique(self.tour):
-                        d = random.choice(dirs_valides)
+                        if ag.energie < 75.0 and self.plantes:
+                            # Un agent en manque d'énergie privilégie une plante proche.
+                            d = min(
+                                dirs_valides,
+                                key=lambda direction: min(
+                                    float(np.linalg.norm(
+                                        ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE - plante.pos
+                                    ))
+                                    for plante in self.plantes
+                                ),
+                            )
+                        else:
+                            d = random.choice(dirs_valides)
                         ag.pos = ag.pos + DIRECTIONS[d] * AGENT_STEP_SIZE
                         ag.chemin_aller.append(d)
                         objets_vus = [
