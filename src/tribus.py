@@ -1,19 +1,42 @@
-"""Identités collectives, signatures perceptibles et lexiques locaux."""
+"""Identités collectives, signatures perceptibles, territoires et lexiques locaux."""
 from __future__ import annotations
 
 import math
 
+import numpy as np
+
+from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU
+
+
+_SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa")
+
 
 class Tribu:
-    """Groupe stable reconnaissable par sa signature et son vocabulaire local."""
+    """Groupe stable reconnaissable par son emblème, son territoire et son lexique."""
 
-    def __init__(self, tribu_id, nom, couleur, signature):
+    def __init__(self, tribu_id, nom=None, couleur=(150, 150, 150), signature=(0.5, 0.5, 0.5),
+                 home=None, home_mere=None):
         self.id = int(tribu_id)
-        self.nom = str(nom)
+        self.nom = str(nom) if nom else self.generer_nom(self.id)
         self.couleur = tuple(int(max(0, min(255, c))) for c in couleur)
         self.signature = tuple(float(v) for v in signature)
+        self.home = np.asarray(home if home is not None else HOME_POS, dtype=np.float32).copy()
+        self.home_mere = np.asarray(
+            home_mere if home_mere is not None else self.home, dtype=np.float32
+        ).copy()
         self.membres = set()
         self.lexique = {}
+        self.lexique_partage = self.lexique
+        self.capacite = CAPACITE_TRIBU
+        self.pression_surpopulation = 0.0
+
+    @staticmethod
+    def generer_nom(tribu_id):
+        """Nom déterministe en syllabes, indépendant du génome des membres."""
+        value = int(tribu_id) * 7919 + 104729
+        first = _SYLLABES[value % len(_SYLLABES)]
+        second = _SYLLABES[(value // len(_SYLLABES) + int(tribu_id) * 3) % len(_SYLLABES)]
+        return (first + second).capitalize()
 
     def reconnait(self, signature, seuil=0.48):
         if len(signature) != len(self.signature):
@@ -24,12 +47,28 @@ class Tribu:
     def accueillir(self, agent):
         self.membres.add(agent.id)
         agent.tribu_id = self.id
+        agent.home_pos = self.home.copy()
 
     def retirer(self, agent_id):
         self.membres.discard(agent_id)
 
     def apprendre(self, categorie, attribut, mot):
         self.lexique.setdefault(str(categorie), {})[str(attribut)] = str(mot)
+
+    def partager_avec(self, autre):
+        """Diffuse les mots connus lors d'une rencontre entre deux groupes."""
+        if autre.id == self.id:
+            return
+        for categorie, entrees in self.lexique.items():
+            for attribut, mot in entrees.items():
+                autre.apprendre(categorie, attribut, mot)
+
+    def densite(self):
+        surface = math.pi * RAYON_TERRITOIRE_TRIBU ** 2
+        return len(self.membres) / max(1.0, surface)
+
+    def mettre_a_jour_pression(self):
+        self.pression_surpopulation = max(0.0, len(self.membres) / max(1, self.capacite) - 1.0)
 
     def signature_perceptible(self):
         return self.couleur
