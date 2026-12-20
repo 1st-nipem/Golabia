@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import sys
+import colorsys
 import pygame
 
 from src.monde import (
@@ -91,7 +92,8 @@ def run_pygame():
         return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
 
     def draw_agent(surface, agent, rect):
-        color = AGENT_COLORS[agent.id % len(AGENT_COLORS)]
+        hue = agent.genome.get("couleur_peau")
+        color = tuple(int(channel * 255) for channel in colorsys.hsv_to_rgb(hue, 0.68, 0.90))
         points = [world_to_screen(p, rect) for p in agent.trajectoire_visuelle]
         if len(points) > 1:
             pygame.draw.lines(surface, (*color, 120), False, points, 2)
