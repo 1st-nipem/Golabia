@@ -138,6 +138,7 @@ def run_pygame():
             ("Tour", monde.tour),
             ("Agents", len(monde.agents)),
             ("Objets", len(monde.objets)),
+            ("Plantes", len(monde.plantes)),
             ("Objets appris", len(monde.dictionnaire_objets)),
             ("Rumeurs", len(monde.rumeurs)),
             ("Découvertes Zero-Shot", monde.nb_zero_shot),
@@ -222,6 +223,11 @@ def run_pygame():
             gy = world_area.y + int(tick * scale)
             pygame.draw.line(screen, GRID, (gx, world_area.y), (gx, world_area.bottom), 1)
             pygame.draw.line(screen, GRID, (world_area.x, gy), (world_area.right, gy), 1)
+        for plante in monde.plantes:
+            px, py = world_to_screen(plante.pos, inner)
+            rayon_plante = max(2, int(plante.taille * scale))
+            pygame.draw.circle(screen, plante.couleur, (px, py), rayon_plante)
+            pygame.draw.circle(screen, (35, 95, 48), (px, py), rayon_plante, 1)
         for ob in monde.obstacles:
             oc = world_to_screen(ob.pos, inner)
             couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
