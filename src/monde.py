@@ -37,6 +37,7 @@ class Agent:
         self.chronotype = self.genome.chronotype
         self.lieu_repos = "HOME"
         self.tours_repos = 0
+        self.tribus_reconnues = set()
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -67,6 +68,13 @@ class Agent:
         self.energie = min(ENERGIE_MAX, self.energie + RECUPERATION_ENERGIE_REPOS)
         self.sante = min(SANTE_MAX, self.sante + RECUPERATION_SANTE_REPOS)
         return self.energie - energie_avant, self.sante - sante_avant
+
+    def signature_sociale(self):
+        return (
+            self.genome.get("couleur_peau"),
+            self.genome.get("cohesion_tribu"),
+            self.genome.get("sociabilite"),
+        )
 
     def reset_a_home(self):
         self.pos = HOME_POS.copy()
@@ -165,12 +173,17 @@ class MondeDynamique2D:
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
         self.prochain_agent_id = len(self.agents)
         self.faune = Faune(self)
-        self.tribus = [
-            Tribu(0, "Aube", (218, 164, 75), (0.25, 0.65, 0.55)),
-            Tribu(1, "Crépuscule", (105, 145, 205), (0.75, 0.45, 0.65)),
-        ]
-        for agent in self.agents:
-            self.tribus[agent.id % len(self.tribus)].accueillir(agent)
+        self.tribus = []
+        for tribu_id, nom, couleur in (
+            (0, "Aube", (218, 164, 75)),
+            (1, "Crépuscule", (105, 145, 205)),
+        ):
+            membres = [agent for agent in self.agents if agent.id % 2 == tribu_id]
+            signatures = [agent.signature_sociale() for agent in membres]
+            signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
+            self.tribus.append(Tribu(tribu_id, nom, couleur, signature))
+            for agent in membres:
+                self.tribus[-1].accueillir(agent)
         self.rumeurs = []
         self.dictionnaire_objets = {}
         self.prototypes_sensoriels = []
@@ -522,6 +535,19 @@ class MondeDynamique2D:
         self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
 
+    def _mettre_a_jour_reconnaissance_tribale(self):
+        """Les agents apprennent à identifier les signatures des groupes proches."""
+        for agent in self.agents:
+            agent.tribus_reconnues.add(agent.tribu_id)
+            for tribu in self.tribus:
+                if any(
+                    autre.id != agent.id
+                    and autre.tribu_id == tribu.id
+                    and float(np.linalg.norm(autre.pos - agent.pos)) <= 22.0
+                    for autre in self.agents
+                ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
+                    agent.tribus_reconnues.add(tribu.id)
+
     def _tenter_predation_kiklos(self):
         """Les agents agressifs peuvent chasser un rival d'une autre tribu, à coût élevé."""
         for chasseur in self.agents:
@@ -551,6 +577,7 @@ class MondeDynamique2D:
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
         self.faune.mettre_a_jour(self)
+        self._mettre_a_jour_reconnaissance_tribale()
         self._tenter_predation_kiklos()
         nouvelle_donnee = False
         agents_morts = []
