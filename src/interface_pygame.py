@@ -103,6 +103,9 @@ def run_pygame():
                         for x, y in agent.genome.points_forme(rayon=1.0)]
         pygame.draw.polygon(surface, color, shape_points)
         pygame.draw.polygon(surface, (25, 30, 40), shape_points, 1)
+        tribu = next((t for t in monde.tribus if t.id == agent.tribu_id), None)
+        if tribu:
+            pygame.draw.circle(surface, tribu.couleur, center, radius + 4, 2)
 
     def draw_object(surface, obj, rect):
         x, y = world_to_screen(obj["pos"], rect)
@@ -145,6 +148,8 @@ def run_pygame():
             ("Générations", max((agent.generation for agent in monde.agents), default=0)),
             ("Objets", len(monde.objets)),
             ("Plantes", len(monde.plantes)),
+            ("Faune", len(monde.faune.animaux)),
+            ("Tribus", len(monde.tribus)),
             ("Objets appris", len(monde.dictionnaire_objets)),
             ("Rumeurs", len(monde.rumeurs)),
             ("Découvertes Zero-Shot", monde.nb_zero_shot),
@@ -163,7 +168,8 @@ def run_pygame():
         for agent in monde.agents:
             color = agent.couleur_lignee
             pygame.draw.circle(surface, color, (px + 6, py + 8), 5)
-            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {agent.mode}", px + 18, py, TEXT, tiny)
+            nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
+            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}", px + 18, py, TEXT, tiny)
             py += 17
             emo = agent.emotions
             emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
@@ -238,6 +244,12 @@ def run_pygame():
             rayon_plante = max(2, int(plante.taille * scale))
             pygame.draw.circle(screen, plante.couleur, (px, py), rayon_plante)
             pygame.draw.circle(screen, (35, 95, 48), (px, py), rayon_plante, 1)
+        for animal in monde.faune.animaux:
+            ax, ay = world_to_screen(animal.pos, inner)
+            animal_color = (165, 82, 55) if animal.carnivore else (76, 145, 83)
+            animal_radius = max(3, int(animal.rayon * scale))
+            pygame.draw.circle(screen, animal_color, (ax, ay), animal_radius)
+            pygame.draw.circle(screen, (35, 40, 48), (ax, ay), animal_radius, 1)
         for ob in monde.obstacles:
             oc = world_to_screen(ob.pos, inner)
             couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
