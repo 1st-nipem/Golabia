@@ -1,5 +1,6 @@
 """Monde 2D dynamique, agents et boucle de simulation."""
 
+import colorsys
 import math
 import random
 
@@ -13,10 +14,16 @@ from src.nourriture import generer_plantes
 from src.genetique import Genome, forme_sensorielle, crossover, muter
 
 class Agent:
-    def __init__(self, agent_id):
+    def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
-        self.genome = Genome.aleatoire(random.Random(agent_id + 1729))
-        self.pos = HOME_POS.copy()
+        self.genome = genome if genome is not None else Genome.aleatoire(random.Random(agent_id + 1729))
+        self.generation = int(generation)
+        self.parents = tuple(parents)
+        hue = self.genome.get("couleur_peau")
+        rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
+        self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
+        self.cooldown_reproduction = 0
+        self.pos = np.asarray(pos, dtype=np.float32).copy() if pos is not None else HOME_POS.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
         self.sante = SANTE_INITIALE
@@ -152,6 +159,7 @@ class MondeDynamique2D:
         self.objets = []
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
+        self.prochain_agent_id = len(self.agents)
         self.rumeurs = []
         self.dictionnaire_objets = {}
         self.prototypes_sensoriels = []
@@ -164,6 +172,66 @@ class MondeDynamique2D:
         self.nb_zero_shot = 0
         self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
         self.optimizer = torch.optim.Adam(self.cerveau.parameters(), lr=0.008)
+
+    def tenter_reproduction(self):
+        """Crée au plus un enfant par tour, par croisement ou mutation asexuée."""
+        if len(self.agents) >= POPULATION_MAX:
+            return None
+
+        eligibles = [
+            agent for agent in self.agents
+            if agent.est_vivant()
+            and agent.mode == "REPOS"
+            and float(np.linalg.norm(agent.pos - HOME_POS)) <= HOME_RADIUS
+            and agent.age >= AGE_REPRODUCTION_MIN
+            and agent.energie >= ENERGIE_REPRODUCTION_MIN
+            and agent.cooldown_reproduction <= 0
+        ]
+        eligibles.sort(key=lambda agent: (-agent.energie, agent.id))
+        parents = ()
+        if len(eligibles) >= 2:
+            parent_a, parent_b = eligibles[:2]
+            genome = crossover(parent_a.genome, parent_b.genome)
+            genome = muter(genome, taux=TAUX_MUTATION, amplitude=AMPLITUDE_MUTATION)
+            parents = (parent_a, parent_b)
+            cout_parent = COUT_REPRODUCTION_PARENT
+            methode = "croisement"
+        elif eligibles and eligibles[0].age >= AGE_REPRODUCTION_ASSEXUEE and eligibles[0].energie >= ENERGIE_REPRODUCTION_ASSEXUEE:
+            parent_a = eligibles[0]
+            genome = muter(parent_a.genome, taux=TAUX_MUTATION, amplitude=AMPLITUDE_MUTATION)
+            parents = (parent_a,)
+            cout_parent = COUT_REPRODUCTION_ASSEXUEE
+            methode = "mutation seule"
+        else:
+            return None
+
+        for parent in parents:
+            parent.energie = max(0.0, parent.energie - cout_parent)
+            parent.cooldown_reproduction = DELAI_REPRODUCTION
+        generation = max(parent.generation for parent in parents) + 1
+        angle = random.uniform(0.0, 2.0 * math.pi)
+        distance = random.uniform(1.5, 4.0)
+        centre = np.mean([parent.pos for parent in parents], axis=0)
+        position = np.clip(
+            centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * distance,
+            4.0, WORLD_SIZE - 4.0,
+        )
+        if not self.position_libre(position):
+            position = HOME_POS.copy()
+        enfant = Agent(
+            self.prochain_agent_id,
+            genome=genome,
+            pos=position,
+            generation=generation,
+            parents=tuple(parent.id for parent in parents),
+        )
+        self.prochain_agent_id += 1
+        self.agents.append(enfant)
+        noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
+        self.logs.append(
+            f"[T{self.tour}] Naissance agent {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
+        )
+        return enfant
 
     def zone_at(self, pos):
         """Zone la plus proche d'une position."""
@@ -446,6 +514,8 @@ class MondeDynamique2D:
         nouvelle_donnee = False
         agents_morts = []
         for ag in self.agents:
+            if ag.cooldown_reproduction > 0:
+                ag.cooldown_reproduction -= 1
             ag.age += 1
             if not ag.est_vivant():
                 agents_morts.append(ag)
@@ -649,3 +719,4 @@ class MondeDynamique2D:
                 self.memoire_nav[-14:],
                 epochs=25,
             )
+        self.tenter_reproduction()
