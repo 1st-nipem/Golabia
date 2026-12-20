@@ -1,5 +1,7 @@
 """Tests de la phase 6 : reproduction, naissance et généalogie."""
 
+import random
+
 import numpy as np
 
 from src.constantes import HOME_POS, POPULATION_MAX
@@ -53,6 +55,7 @@ def test_single_parent_can_reproduce_by_mutation_only():
     world.prochain_agent_id = 5
     _rendre_eligible(parent, energie=145.0, age=4000)
     original = parent.genome.genes.copy()
+    random.seed(1)
 
     child = world.tenter_reproduction()
 
