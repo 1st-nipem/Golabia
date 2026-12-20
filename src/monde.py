@@ -17,6 +17,12 @@ class Agent:
         self.pos = HOME_POS.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
+        self.sante = SANTE_INITIALE
+        self.age = 0
+        self.longevite = AGE_MAX_DEFAUT
+        self.duree_repos = DUREE_REPOS_BASE + (agent_id % 3) * 10
+        self.lieu_repos = "HOME"
+        self.tours_repos = 0
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -29,12 +35,23 @@ class Agent:
         mod_emotion = 0.5 + self.emotions.confiance
         return int(np.clip(round(base * mod_emotion), 2, 14))
 
+    def est_vivant(self):
+        return self.energie > 0.0 and self.sante > 0.0 and self.age < self.longevite
+
+    def recuperer(self):
+        energie_avant = self.energie
+        sante_avant = self.sante
+        self.energie = min(ENERGIE_MAX, self.energie + RECUPERATION_ENERGIE_REPOS)
+        self.sante = min(SANTE_MAX, self.sante + RECUPERATION_SANTE_REPOS)
+        return self.energie - energie_avant, self.sante - sante_avant
+
     def reset_a_home(self):
         self.pos = HOME_POS.copy()
         self.chemin_aller = []
         self.cible_rumeur = None
         self.trajet_planifie = []
         self.decouverte = None
+        self.tours_repos = 0
         self.mode = "REPOS"
 
 
@@ -118,6 +135,8 @@ class MondeDynamique2D:
         self.zones = generer_zones()
         self.obstacles = generer_obstacles(self.zones)
         self.plantes = generer_plantes(self.zones, self.obstacles)
+        # Liste extensible : les prédateurs seront introduits dans une phase ultérieure.
+        self.predateurs = []
         self.objets = []
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
@@ -153,6 +172,16 @@ class MondeDynamique2D:
     def position_libre(self, pos, marge=0.0):
         """False si la position tombe dans un obstacle."""
         return not any(ob.contient(pos, marge) for ob in self.obstacles)
+
+    def predateur_percu(self, agent):
+        """Détecte un prédateur proche sans confondre les objets d'apprentissage avec une menace."""
+        for predateur in self.predateurs:
+            position = getattr(predateur, "pos", None)
+            if position is None:
+                continue
+            if float(np.linalg.norm(agent.pos - np.asarray(position, dtype=np.float32))) <= RAYON_PERCEPTION_PREDATEUR:
+                return True
+        return False
 
     def _generer_objets(self):
         if self.mode_couleurs == "MULTICOLORE":
@@ -402,7 +431,13 @@ class MondeDynamique2D:
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
         nouvelle_donnee = False
+        agents_morts = []
         for ag in self.agents:
+            ag.age += 1
+            if not ag.est_vivant():
+                agents_morts.append(ag)
+                self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
+                continue
             dist_home = float(np.linalg.norm(ag.pos - HOME_POS))
             if dist_home <= HOME_RADIUS:
                 if ag.mode == "RETOUR":
@@ -452,18 +487,28 @@ class MondeDynamique2D:
                     ag.reset_a_home()
                     ag.trajectoire_visuelle = [ag.pos.copy()]
                 if ag.mode == "REPOS":
-                    ag.emotions.sur_repos_home()
-                    if ag.emotions.curiosite >= 0.45:
-                        rumeurs_dispo = [r for r in self.rumeurs if ag.id not in r["verifie_par"]]
-                        proba_verif = 0.80 * ag.emotions.calme
-                        if rumeurs_dispo and random.random() < proba_verif:
-                            cible = random.choice(rumeurs_dispo)
-                            ag.mode = "VERIFIE"
-                            ag.cible_rumeur = cible
-                            ag.trajet_planifie = list(cible["chemin"])
+                    if self.predateur_percu(ag):
+                        ag.emotions.calme = max(0.0, ag.emotions.calme - STRESS_REVEIL)
+                        ag.tours_repos = 0
+                        ag.mode = "EXPLORE"
+                        self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} réveillé en stress")
+                    else:
+                        ag.emotions.sur_repos_home()
+                        ag.tours_repos += 1
+                        ag.recuperer()
+                        if ag.tours_repos >= ag.duree_repos:
+                            ag.tours_repos = 0
+                            rumeurs_dispo = [r for r in self.rumeurs if ag.id not in r["verifie_par"]]
+                            proba_verif = 0.80 * ag.emotions.calme
+                            if rumeurs_dispo and random.random() < proba_verif:
+                                cible = random.choice(rumeurs_dispo)
+                                ag.mode = "VERIFIE"
+                                ag.cible_rumeur = cible
+                                ag.trajet_planifie = list(cible["chemin"])
+                            else:
+                                ag.mode = "EXPLORE"
                         else:
-                            ag.mode = "EXPLORE"
-                    continue
+                            continue
             if ag.mode == "RETOUR":
                 if ag.chemin_aller:
                     derniere_dir = ag.chemin_aller.pop()
@@ -568,9 +613,17 @@ class MondeDynamique2D:
             ag.energie = float(np.clip(
                 ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout, 0.0, ENERGIE_MAX
             ))
+            if dist_home > HOME_RADIUS and extreme > SEUIL_CLIMAT_EXTREME:
+                ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (extreme / SEUIL_CLIMAT_EXTREME))
+            if not ag.est_vivant():
+                agents_morts.append(ag)
+                self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
             ag.trajectoire_visuelle.append(ag.pos.copy())
             if len(ag.trajectoire_visuelle) > 8:
                 ag.trajectoire_visuelle.pop(0)
+        if agents_morts:
+            morts_uniques = {id(agent) for agent in agents_morts}
+            self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
         if nouvelle_donnee:
             entrainer_vlm(
                 self.cerveau,

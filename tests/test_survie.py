@@ -1,0 +1,59 @@
+"""Tests de la phase 4 : énergie, repos, stress et survie."""
+
+import numpy as np
+
+from src.constantes import HOME_POS
+from src.monde import Agent, MondeDynamique2D
+
+
+def test_agent_starts_with_energy_health_and_fixed_longevity():
+    agent = Agent(0)
+    assert agent.energie > 0
+    assert agent.sante == 100.0
+    assert agent.age == 0
+    assert agent.longevite > 0
+    assert agent.lieu_repos == "HOME"
+    assert agent.duree_repos > 0
+
+
+def test_rest_recovers_energy_and_health_without_exceeding_limits():
+    agent = Agent(0)
+    agent.energie = 50.0
+    agent.sante = 80.0
+    recovered = agent.recuperer()
+    assert recovered[0] > 0
+    assert recovered[1] > 0
+    assert agent.energie <= 150.0
+    assert agent.sante <= 100.0
+
+
+def test_agent_dies_when_energy_or_health_is_depleted_or_old():
+    agent = Agent(0)
+    assert agent.est_vivant()
+    agent.sante = 0.0
+    assert not agent.est_vivant()
+    agent.sante = 100.0
+    agent.age = agent.longevite
+    assert not agent.est_vivant()
+
+
+def test_predator_perception_only_checks_explicit_predators():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    agent.pos = HOME_POS.copy()
+    world.predateurs = []
+    assert not world.predateur_percu(agent)
+
+    class Predator:
+        pos = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([3.0, 0.0], dtype=np.float32)
+
+    world.predateurs = [Predator()]
+    assert world.predateur_percu(agent)
+
+
+def test_dead_agents_are_removed_from_the_world():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    agent.sante = 0.0
+    world.step()
+    assert agent not in world.agents
