@@ -568,6 +568,10 @@ class MondeDynamique2D:
             chasseur.energie = max(0.0, chasseur.energie - 12.0)
             degats = 10.0 * (1.0 - 0.65 * cible.genome.get("defense"))
             cible.sante = max(0.0, cible.sante - degats)
+            # Une proie défensive peut blesser son agresseur : la chasse
+            # entre Kiklos expose donc réellement les deux individus.
+            riposte = 5.0 * cible.genome.get("defense") * (1.0 - 0.5 * chasseur.genome.get("defense"))
+            chasseur.sante = max(0.0, chasseur.sante - riposte)
             cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
             chasseur.cooldown_predation = 45
             self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
