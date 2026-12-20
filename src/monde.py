@@ -881,9 +881,6 @@ class MondeDynamique2D:
         if agents_morts:
             morts_uniques = {id(agent) for agent in agents_morts}
             for agent in agents_morts:
-                for tribu in self.tribus:
-                    tribu.retirer(agent.id)
-            for agent in agents_morts:
                 tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
                 if tribu:
                     tribu.retirer(agent.id)
