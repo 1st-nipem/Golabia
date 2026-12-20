@@ -2,7 +2,8 @@
 
 import numpy as np
 
-from src.monde import Agent, MondeDynamique2D
+from src.faune import AnimalFaune, Faune
+from src.monde import MondeDynamique2D
 
 
 def test_world_initializes_mobile_fauna_with_herbivores_and_predators():
@@ -12,9 +13,42 @@ def test_world_initializes_mobile_fauna_with_herbivores_and_predators():
     assert all(0.0 <= animal.pos[0] <= 150.0 for animal in world.faune.animaux)
 
 
-def test_fauna_predator_attacks_nearby_agent_and_causes_damage():
+def test_herbivore_grazes_and_recovers_energy():
+    world = MondeDynamique2D()
+    plant = world.plantes[0]
+    plant.energie = 60.0
+    plant.mettre_a_jour_taille()
+    herbivore = AnimalFaune("test-herbivore", plant.pos.copy(), "herbivore", False)
+    herbivore.energie = 20.0
+
+    herbivore.mettre_a_jour(world)
+
+    assert herbivore.energie > 20.0
+    assert plant.energie == 10.0
+
+
+def test_carnivore_hunts_herbivore_and_recovers_energy():
+    world = MondeDynamique2D()
+    world.faune = Faune(world, nb_herbivores=0, nb_predateurs=0)
+    prey = AnimalFaune("prey", [50.0, 50.0], "herbivore", False)
+    predator = AnimalFaune("predator", [50.0, 50.0], "canide", True)
+    predator.cooldown_attaque = 0
+    predator.energie = 30.0
+    world.faune.animaux = [prey, predator]
+    health_before = prey.sante
+
+    predator.mettre_a_jour(world)
+
+    assert prey.sante < health_before
+    assert predator.cible_id == prey.id
+    assert predator.energie > 30.0
+    assert any("chasse" in log for log in world.logs)
+
+
+def test_fauna_predator_can_attack_kiklos_when_no_herbivore_is_nearby():
     world = MondeDynamique2D()
     predator = world.faune.predateurs[0]
+    world.faune.animaux = [predator]
     agent = world.agents[0]
     predator.pos = agent.pos.copy()
     predator.cooldown_attaque = 0
@@ -28,22 +62,25 @@ def test_fauna_predator_attacks_nearby_agent_and_causes_damage():
     assert predator.cooldown_attaque > 0
 
 
-def test_kiklos_predation_is_costly_and_targets_another_tribe():
+def test_kiklos_predation_is_costly_and_a_defensive_target_can_retaliate():
     world = MondeDynamique2D()
     hunter, target = world.agents[0], world.agents[1]
     hunter.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     target.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     hunter.genome.set("agressivite", 1.0)
     hunter.genome.set("force", 1.0)
-    target.genome.set("defense", 0.0)
+    hunter.genome.set("defense", 0.2)
+    target.genome.set("defense", 0.8)
     hunter.energie = 100.0
-    health_before = target.sante
+    hunter_health_before = hunter.sante
+    target_health_before = target.sante
     energy_before = hunter.energie
 
     world._tenter_predation_kiklos()
 
     assert hunter.energie < energy_before
-    assert target.sante < health_before
+    assert target.sante < target_health_before
+    assert hunter.sante < hunter_health_before
     assert hunter.cooldown_predation > 0
 
 
@@ -62,6 +99,7 @@ def test_agents_belong_to_stable_tribes_and_newborn_inherits_a_parent_tribe():
     child = world.tenter_reproduction()
     assert child is not None
     assert child.tribu_id == parent.tribu_id
+    assert child.id in next(t for t in world.tribus if t.id == child.tribu_id).membres
 
 
 def test_tribe_signature_recognition_and_local_lexicon():
@@ -71,6 +109,19 @@ def test_tribe_signature_recognition_and_local_lexicon():
     assert tribe.reconnait(agent.signature_sociale(), seuil=0.65)
     tribe.apprendre("forme", "triangle", "vo")
     assert tribe.lexique["forme"]["triangle"] == "vo"
+    assert len(tribe.signature_perceptible()) == 3
+
+
+def test_dead_agents_are_removed_from_tribe_membership():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    tribe = next(t for t in world.tribus if t.id == agent.tribu_id)
+    agent.sante = 0.0
+
+    world.step()
+
+    assert agent not in world.agents
+    assert agent.id not in tribe.membres
 
 
 def test_world_step_updates_fauna_and_tribal_recognition():
