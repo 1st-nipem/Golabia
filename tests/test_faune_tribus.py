@@ -66,16 +66,18 @@ def test_fauna_predator_can_attack_kiklos_when_no_herbivore_is_nearby():
     assert predator.cooldown_attaque > 0
 
 
-def test_kiklos_predation_is_costly_and_a_defensive_target_can_retaliate():
+def test_failed_kiklos_hunt_costs_energy_and_health():
     world = MondeDynamique2D()
+    world.faune.animaux = []
     hunter, target = world.agents[0], world.agents[1]
     hunter.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     target.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     hunter.genome.set("agressivite", 1.0)
-    hunter.genome.set("force", 1.0)
-    hunter.genome.set("defense", 0.2)
-    target.genome.set("defense", 0.8)
-    hunter.energie = 100.0
+    hunter.genome.set("force", 0.1)
+    hunter.genome.set("taille", 0.1)
+    target.genome.set("defense", 1.0)
+    target.genome.set("vitesse_max", 1.0)
+    hunter.energie = 30.0
     hunter_health_before = hunter.sante
     target_health_before = target.sante
     energy_before = hunter.energie
@@ -83,8 +85,8 @@ def test_kiklos_predation_is_costly_and_a_defensive_target_can_retaliate():
     world._tenter_predation_kiklos()
 
     assert hunter.energie < energy_before
-    assert target.sante < target_health_before
     assert hunter.sante < hunter_health_before
+    assert target.sante < target_health_before
     assert hunter.cooldown_predation > 0
 
 
@@ -135,3 +137,22 @@ def test_world_step_updates_fauna_and_tribal_recognition():
     assert world.tour == 1
     assert all(agent.tribu_id in {tribe.id for tribe in world.tribus} for agent in world.agents)
     assert any(not np.array_equal(old, animal.pos) for old, animal in zip(before, world.faune.animaux))
+
+
+def test_explorer_can_found_a_distinct_tribal_home():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    agent = world.agents[0]
+    origin = next(tribe for tribe in world.tribus if tribe.id == agent.tribu_id)
+    agent.pos = np.asarray([10.0, 10.0], dtype=np.float32)
+    agent.mode = "EXPLORE"
+    world.zone_at(agent.pos).fertilite = 1.0
+
+    world._fonder_nouveaux_homes()
+
+    assert len(world.tribus) == 3
+    founded = next(tribe for tribe in world.tribus if tribe.id == agent.tribu_id)
+    assert founded.id != origin.id
+    assert np.allclose(founded.home, agent.pos)
+    assert agent.id in founded.membres
+    assert agent.id not in origin.membres
