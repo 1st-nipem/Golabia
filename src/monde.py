@@ -611,7 +611,7 @@ class MondeDynamique2D:
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
             cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
             ag.energie = float(np.clip(
-                ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout, 0.0, ENERGIE_MAX
+                ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))
             if dist_home > HOME_RADIUS and extreme > SEUIL_CLIMAT_EXTREME:
                 ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (extreme / SEUIL_CLIMAT_EXTREME))
