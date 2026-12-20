@@ -100,7 +100,7 @@ def run_pygame():
         center = world_to_screen(agent.pos, rect)
         radius = max(5, int(7 * (0.7 + agent.genome.get("taille") * 0.6)))
         shape_points = [(center[0] + int(x * radius), center[1] + int(y * radius))
-                        for x, y in agent.genome.points_forme(radius=1.0)]
+                        for x, y in agent.genome.points_forme(rayon=1.0)]
         pygame.draw.polygon(surface, color, shape_points)
         pygame.draw.polygon(surface, (25, 30, 40), shape_points, 1)
 
