@@ -19,6 +19,15 @@ class PlanteTests(unittest.TestCase):
         self.assertGreater(plant.energie, before)
         self.assertGreater(plant.taille, 1.0)
 
+    def test_more_fertile_and_humid_zone_grows_faster(self):
+        dry_zone = SimpleNamespace(id=1, fertilite=0.2, humidite=0.1, centre=(50, 50))
+        wet_zone = SimpleNamespace(id=2, fertilite=0.9, humidite=0.9, centre=(50, 50))
+        dry = Plante("dry", (20, 20), 1, energie=30)
+        wet = Plante("wet", (20, 20), 2, energie=30)
+        dry_gain = dry.mettre_a_jour(dry_zone, 1.0)
+        wet_gain = wet.mettre_a_jour(wet_zone, 1.0)
+        self.assertGreater(wet_gain, dry_gain)
+
     def test_growth_is_capped(self):
         plant = Plante("P1", (20, 20), 0, energie=99.9, taux_croissance=10)
         plant.mettre_a_jour(self.zone, 1.0)
