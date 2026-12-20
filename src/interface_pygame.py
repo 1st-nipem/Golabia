@@ -189,6 +189,10 @@ def run_pygame():
         for category in categories:
             for attribute, word in monde.lexique_emergent.get(category, {}).items():
                 vocabulary.add((str(attribute), str(word)))
+        for tribu in monde.tribus:
+            for category, entries in tribu.lexique_partage.items():
+                for attribute, word in entries.items():
+                    vocabulary.add((str(attribute), str(word)))
         objects_by_id = {obj["id"]: obj for obj in monde.objets}
         for obj_id, learned in monde.dictionnaire_objets.items():
             obj = objects_by_id.get(obj_id)
@@ -255,9 +259,13 @@ def run_pygame():
             couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
             pygame.draw.circle(screen, couleur_ob, oc, max(2, int(ob.rayon * scale)), 0)
             pygame.draw.circle(screen, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
-        home = world_to_screen(HOME_POS, inner)
-        pygame.draw.circle(screen, (245, 211, 76), home, max(5, int(HOME_RADIUS * scale)), 0)
-        pygame.draw.circle(screen, (190, 151, 37), home, max(5, int(HOME_RADIUS * scale)), 2)
+        for tribu in monde.tribus:
+            home = world_to_screen(tribu.home, inner)
+            rayon_home = max(5, int(HOME_RADIUS * scale))
+            pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
+            pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
+            nom_home = tiny.render(tribu.nom, True, (25, 30, 40))
+            screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
         for agent in monde.agents:
