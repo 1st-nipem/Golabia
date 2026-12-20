@@ -42,29 +42,85 @@ class AnimalFaune:
         else:
             self.vel = self._direction_aleatoire()
 
+    def _manger_plante_proche(self, monde):
+        plantes = sorted(
+            monde.plantes,
+            key=lambda plante: float(np.linalg.norm(plante.pos - self.pos)),
+        )
+        if not plantes:
+            return False
+        plante = plantes[0]
+        distance = float(np.linalg.norm(plante.pos - self.pos))
+        if distance <= self.rayon + 2.0:
+            gain = min(18.0, float(plante.recolter()))
+            self.energie = min(100.0, self.energie + gain)
+            return gain > 0.0
+        if distance <= 24.0:
+            self._deplacer_vers(plante.pos, monde)
+            return True
+        return False
+
+    def _attaquer_herbivore(self, cible, monde):
+        distance = float(np.linalg.norm(cible.pos - self.pos))
+        if distance > self.rayon + cible.rayon + 1.0:
+            self._deplacer_vers(cible.pos, monde)
+            return
+        if self.cooldown_attaque > 0:
+            return
+        degats = 18.0
+        cible.sante = max(0.0, cible.sante - degats)
+        self.energie = min(100.0, self.energie + 12.0)
+        self.cooldown_attaque = 24
+        monde.logs.append(f"[T{monde.tour}] {self.espece} chasse {cible.espece} ({cible.id})")
+
+    def _attaquer_agent(self, cible, monde):
+        distance = float(np.linalg.norm(cible.pos - self.pos))
+        if distance > self.rayon + 2.0:
+            self._deplacer_vers(cible.pos, monde)
+            return
+        if self.cooldown_attaque > 0:
+            return
+        mitigation = 1.0 - 0.55 * cible.genome.get("defense")
+        degats = 7.0 * mitigation
+        cible.sante = max(0.0, cible.sante - degats)
+        cible.energie = max(0.0, cible.energie - 3.5)
+        cible.emotions.calme = max(0.0, cible.emotions.calme - 0.08)
+        self.energie = min(100.0, self.energie + 8.0)
+        self.cooldown_attaque = 18
+        monde.logs.append(f"[T{monde.tour}] {self.espece} attaque l'agent {cible.id + 1}")
+
     def mettre_a_jour(self, monde):
         if self.cooldown_attaque > 0:
             self.cooldown_attaque -= 1
         self.energie = max(0.0, self.energie - (0.025 if self.carnivore else 0.008))
 
         if self.carnivore:
+            # La faune herbivore est la proie prioritaire ; les Kiklos restent
+            # une proie opportuniste, plus risquée et capable de se défendre.
+            herbivores = [
+                animal for animal in monde.faune.herbivores
+                if animal is not self and animal.sante > 0.0 and animal.energie > 0.0
+            ]
+            proie = min(
+                herbivores,
+                key=lambda animal: float(np.linalg.norm(animal.pos - self.pos)),
+                default=None,
+            )
+            if proie is not None and float(np.linalg.norm(proie.pos - self.pos)) < 42.0:
+                self.cible_id = proie.id
+                self._attaquer_herbivore(proie, monde)
+                return
+
             vivants = [agent for agent in monde.agents if agent.est_vivant()]
             cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
             if cible is not None and float(np.linalg.norm(cible.pos - self.pos)) < 34.0:
-                self.cible_id = cible.id
-                self._deplacer_vers(cible.pos, monde)
-                if float(np.linalg.norm(cible.pos - self.pos)) <= self.rayon + 2.0 and self.cooldown_attaque == 0:
-                    mitigation = 1.0 - 0.55 * cible.genome.get("defense")
-                    degats = 7.0 * mitigation
-                    cible.sante = max(0.0, cible.sante - degats)
-                    cible.energie = max(0.0, cible.energie - 3.5)
-                    cible.emotions.calme = max(0.0, cible.emotions.calme - 0.08)
-                    self.energie = min(100.0, self.energie + 8.0)
-                    self.cooldown_attaque = 18
-                    monde.logs.append(f"[T{monde.tour}] {self.espece} attaque l'agent {cible.id + 1}")
+                self.cible_id = str(cible.id)
+                self._attaquer_agent(cible, monde)
                 return
 
         self.cible_id = None
+        if not self.carnivore and self._manger_plante_proche(monde):
+            return
         if random.random() < 0.035 or np.linalg.norm(self.vel) < 0.1:
             self.vel = self._direction_aleatoire()
         nouvelle = self.pos + self.vel * self.vitesse
@@ -90,16 +146,23 @@ class Faune:
             self._ajouter(monde, "canide", True, index)
 
     def _ajouter(self, monde, espece, carnivore, index):
+        pos = None
         for _ in range(100):
-            pos = np.asarray([
+            candidate = np.asarray([
                 random.uniform(8.0, WORLD_SIZE - 8.0),
                 random.uniform(8.0, WORLD_SIZE - 8.0),
             ], dtype=np.float32)
-            if np.linalg.norm(pos - HOME_POS) > 18.0 and monde.position_libre(pos, marge=3.0):
+            if np.linalg.norm(candidate - HOME_POS) > 18.0 and monde.position_libre(candidate, marge=3.0):
+                pos = candidate
                 break
+        if pos is None:
+            # Le monde peut être presque entièrement obstrué : ne jamais
+            # créer un animal à l'intérieur d'un obstacle par défaut.
+            return None
         animal = AnimalFaune(f"FAU_{self.prochain_id}", pos, espece, carnivore)
         self.prochain_id += 1
         self.animaux.append(animal)
+        return animal
 
     @property
     def predateurs(self):
@@ -110,8 +173,11 @@ class Faune:
         return [animal for animal in self.animaux if not animal.carnivore]
 
     def mettre_a_jour(self, monde):
-        for animal in self.animaux:
-            animal.mettre_a_jour(monde)
+        # Copie pour éviter qu'une proie retirée en cours de tick ne perturbe
+        # l'itération des autres animaux.
+        for animal in list(self.animaux):
+            if animal in self.animaux:
+                animal.mettre_a_jour(monde)
         self.animaux = [
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
