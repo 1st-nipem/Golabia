@@ -112,9 +112,13 @@ def test_tribe_signature_recognition_and_local_lexicon():
     world = MondeDynamique2D()
     agent = world.agents[0]
     tribe = next(t for t in world.tribus if t.id == agent.tribu_id)
+    tribe.signature = agent.signature_sociale()
     assert tribe.reconnait(agent.signature_sociale(), seuil=0.65)
     tribe.apprendre("forme", "triangle", "vo")
     assert tribe.lexique["forme"]["triangle"] == "vo"
+    other = next(t for t in world.tribus if t.id != tribe.id)
+    tribe.partager_avec(other)
+    assert other.lexique["forme"]["triangle"] == "vo"
     assert len(tribe.signature_perceptible()) == 3
 
 
