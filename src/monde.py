@@ -21,6 +21,7 @@ class Agent:
         self.age = 0
         self.longevite = AGE_MAX_DEFAUT
         self.duree_repos = DUREE_REPOS_BASE + (agent_id % 3) * 10
+        self.chronotype = ("diurne", "nocturne", "crepusculaire")[agent_id % 3]
         self.lieu_repos = "HOME"
         self.tours_repos = 0
         self.emotions = CerveauEmotionnel()
@@ -37,6 +38,15 @@ class Agent:
 
     def est_vivant(self):
         return self.energie > 0.0 and self.sante > 0.0 and self.age < self.longevite
+
+    def peut_se_reveiller(self, luminosite):
+        """Respecte le créneau d'activité associé au chronotype de départ."""
+        lumiere = float(np.clip(luminosite, 0.0, 1.0))
+        if self.chronotype == "diurne":
+            return lumiere >= 0.20
+        if self.chronotype == "nocturne":
+            return lumiere <= 0.20
+        return 0.15 <= lumiere <= 0.75
 
     def recuperer(self):
         energie_avant = self.energie
@@ -496,7 +506,7 @@ class MondeDynamique2D:
                         ag.emotions.sur_repos_home()
                         ag.tours_repos += 1
                         ag.recuperer()
-                        if ag.tours_repos >= ag.duree_repos:
+                        if ag.tours_repos >= ag.duree_repos and ag.peut_se_reveiller(self.luminosite()):
                             ag.tours_repos = 0
                             rumeurs_dispo = [r for r in self.rumeurs if ag.id not in r["verifie_par"]]
                             proba_verif = 0.80 * ag.emotions.calme

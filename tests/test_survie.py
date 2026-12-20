@@ -57,3 +57,30 @@ def test_dead_agents_are_removed_from_the_world():
     agent.sante = 0.0
     world.step()
     assert agent not in world.agents
+
+
+def test_chronotype_controls_when_agent_can_wake():
+    agent = Agent(0)
+    assert agent.chronotype == "diurne"
+    assert agent.peut_se_reveiller(1.0)
+    nocturne = Agent(1)
+    assert nocturne.chronotype == "nocturne"
+    assert not nocturne.peut_se_reveiller(1.0)
+    assert nocturne.peut_se_reveiller(0.0)
+
+
+def test_predator_wakes_resting_agent_and_reduces_calm():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    world.agents = [agent]
+    agent.pos = HOME_POS.copy()
+    agent.mode = "REPOS"
+    calm_before = agent.emotions.calme
+
+    class Predator:
+        pos = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([3.0, 0.0], dtype=np.float32)
+
+    world.predateurs = [Predator()]
+    world.step()
+    assert agent.mode == "EXPLORE"
+    assert agent.emotions.calme < calm_before
