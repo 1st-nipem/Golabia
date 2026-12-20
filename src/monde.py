@@ -10,18 +10,20 @@ from src.constantes import *  # noqa: F401,F403
 from src.cerveaux.emotionnel import CerveauEmotionnel
 from src.cerveaux.vlm import VisionLanguageBrain, entrainer_vlm
 from src.nourriture import generer_plantes
+from src.genetique import Genome, forme_sensorielle, crossover, muter
 
 class Agent:
     def __init__(self, agent_id):
         self.id = agent_id
+        self.genome = Genome.aleatoire(random.Random(agent_id + 1729))
         self.pos = HOME_POS.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
         self.sante = SANTE_INITIALE
         self.age = 0
-        self.longevite = AGE_MAX_DEFAUT
-        self.duree_repos = DUREE_REPOS_BASE + (agent_id % 3) * 10
-        self.chronotype = ("diurne", "nocturne", "crepusculaire")[agent_id % 3]
+        self.longevite = int(AGE_MAX_DEFAUT * (0.65 + 0.70 * self.genome.get("longevite")))
+        self.duree_repos = int(DUREE_REPOS_BASE * (0.65 + 0.70 * self.genome.get("duree_repos")))
+        self.chronotype = self.genome.chronotype
         self.lieu_repos = "HOME"
         self.tours_repos = 0
         self.emotions = CerveauEmotionnel()
@@ -233,7 +235,7 @@ class MondeDynamique2D:
             angle = random.uniform(0, 2 * math.pi)
             vel = np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * vitesse_carte
             capteur = (
-                FORMES_BASE[f_nom] + c_rgb + [t_val] + [MOUVEMENTS_BASE[m_nom]] + [DEPLACEMENTS_BASE[d_nom]]
+                forme_sensorielle(f_nom) + c_rgb + [t_val] + [MOUVEMENTS_BASE[m_nom]] + [DEPLACEMENTS_BASE[d_nom]]
             )
             self.objets.append({
                 "id": f"OBJ_{i+1}",
@@ -377,12 +379,13 @@ class MondeDynamique2D:
         if len(self.prototypes_sensoriels) < 2:
             return {"forme": 0.25, "couleur": 0.32, "taille": 0.25, "mouv": 0.22, "depl": 0.22}
         mat = np.array(self.prototypes_sensoriels, dtype=np.float32)
-        std_c = float(np.mean(np.std(mat[:, 3:6], axis=0)))
-        std_t = float(np.std(mat[:, 6]))
-        std_m = float(np.std(mat[:, 7]))
-        std_d = float(np.std(mat[:, 8]))
+        std_f = float(np.std(mat[:, :2]))
+        std_c = float(np.mean(np.std(mat[:, 2:5], axis=0)))
+        std_t = float(np.std(mat[:, 5]))
+        std_m = float(np.std(mat[:, 6]))
+        std_d = float(np.std(mat[:, 7]))
         return {
-            "forme": 0.25,
+            "forme": float(np.clip(0.55 * std_f, 0.08, 0.30)),
             "couleur": float(np.clip(0.55 * std_c, 0.12, 0.42)),
             "taille":  float(np.clip(0.55 * std_t, 0.12, 0.30)),
             "mouv":    float(np.clip(0.55 * std_m, 0.12, 0.28)),
@@ -415,15 +418,15 @@ class MondeDynamique2D:
         for ref in sources:
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
-            if mots[0] is None and np.linalg.norm(v[:3] - r[:3]) <= seuils["forme"]:
+            if mots[0] is None and np.linalg.norm(v[:2] - r[:2]) <= seuils["forme"]:
                 mots[0] = m_ref[0]
-            if mots[1] is None and np.linalg.norm(v[3:6] - r[3:6]) <= seuils["couleur"]:
+            if mots[1] is None and np.linalg.norm(v[2:5] - r[2:5]) <= seuils["couleur"]:
                 mots[1] = m_ref[1]
-            if mots[2] is None and abs(v[6] - r[6]) <= seuils["taille"]:
+            if mots[2] is None and abs(v[5] - r[5]) <= seuils["taille"]:
                 mots[2] = m_ref[2]
-            if mots[3] is None and abs(v[7] - r[7]) <= seuils["mouv"]:
+            if mots[3] is None and abs(v[6] - r[6]) <= seuils["mouv"]:
                 mots[3] = m_ref[3]
-            if mots[4] is None and abs(v[8] - r[8]) <= seuils["depl"]:
+            if mots[4] is None and abs(v[7] - r[7]) <= seuils["depl"]:
                 mots[4] = m_ref[4]
         for idx in range(5):
             if mots[idx] is None:
@@ -545,7 +548,7 @@ class MondeDynamique2D:
                         ag.mode = "RETOUR"
                 else:
                     cible_obj = next((o for o in self.objets if o["id"] == ag.cible_rumeur["obj_id"]), None)
-                    if cible_obj and np.linalg.norm(ag.pos - cible_obj["pos"]) <= PERCEPTION_RADIUS * 1.3:
+                    if cible_obj and np.linalg.norm(ag.pos - cible_obj["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS) * 1.3:
                         ag.decouverte = (
                             cible_obj["id"], ag.cible_rumeur["mots"],
                             list(ag.chemin_aller), cible_obj["capteur"], "VERIF"
@@ -588,7 +591,7 @@ class MondeDynamique2D:
                         ag.chemin_aller.append(d)
                         objets_vus = [
                             o for o in self.objets
-                            if np.linalg.norm(ag.pos - o["pos"]) <= PERCEPTION_RADIUS
+                            if np.linalg.norm(ag.pos - o["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
                         ]
                         if objets_vus:
                             obj = objets_vus[0]
@@ -623,8 +626,11 @@ class MondeDynamique2D:
             ag.energie = float(np.clip(
                 ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))
-            if dist_home > HOME_RADIUS and extreme > SEUIL_CLIMAT_EXTREME:
-                ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (extreme / SEUIL_CLIMAT_EXTREME))
+            tolerance_temp, tolerance_hum = ag.genome.tolerances_climatiques()
+            depassement = max(0.0, abs(zone.temperature - 0.5) - tolerance_temp,
+                              abs(zone.humidite - 0.5) - tolerance_hum)
+            if dist_home > HOME_RADIUS and depassement > 0.0:
+                ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (1.0 + 4.0 * depassement))
             if not ag.est_vivant():
                 agents_morts.append(ag)
                 self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
