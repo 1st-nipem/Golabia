@@ -601,6 +601,8 @@ class MondeDynamique2D:
     def _tenter_predation_kiklos(self):
         """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
         for chasseur in self.agents:
+            if not chasseur.est_vivant():
+                continue
             if chasseur.cooldown_predation > 0:
                 chasseur.cooldown_predation -= 1
             if (chasseur.cooldown_predation > 0
