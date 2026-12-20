@@ -92,7 +92,7 @@ def generer_plantes(zones, obstacles=(), nb_plantes: int = NB_PLANTES):
             break
         if position is None:
             zone_choisie = max(zones, key=lambda z: z.fertilite)
-            position = np.clip(zone_choisie.centre.copy(), 5.0, WORLD_SIZE - 5.0)
+            position = np.clip(np.asarray(zone_choisie.centre, dtype=np.float32).copy(), 5.0, WORLD_SIZE - 5.0)
         humidite = float(np.clip(zone_choisie.humidite, 0.0, 1.0))
         couleur = (int(35 + 20 * humidite), int(115 + 85 * humidite), int(45 + 20 * (1 - humidite)))
         plantes.append(
