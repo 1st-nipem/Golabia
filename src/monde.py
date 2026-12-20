@@ -9,6 +9,7 @@ import torch
 from src.constantes import *  # noqa: F401,F403
 from src.cerveaux.emotionnel import CerveauEmotionnel
 from src.cerveaux.vlm import VisionLanguageBrain, entrainer_vlm
+from src.nourriture import generer_plantes
 
 class Agent:
     def __init__(self, agent_id):
@@ -116,6 +117,7 @@ class MondeDynamique2D:
         self.tour = 0
         self.zones = generer_zones()
         self.obstacles = generer_obstacles(self.zones)
+        self.plantes = generer_plantes(self.zones, self.obstacles)
         self.objets = []
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
@@ -309,6 +311,29 @@ class MondeDynamique2D:
                 obj["phase"] += freq
                 obj["pos"] = obj["pos_base"] + np.array([math.cos(obj["phase"]), math.sin(obj["phase"])]) * amp
 
+    def mettre_a_jour_flore(self):
+        """Fait pousser la flore en fonction du climat et de la lumière."""
+        lumiere = self.luminosite()
+        for plante in self.plantes:
+            zone = self.zone_at(plante.pos)
+            plante.mettre_a_jour(zone, lumiere)
+
+    def recolter_plante(self, agent, plante):
+        """Transfère le stock disponible d'une plante vers l'énergie d'un agent."""
+        gain = plante.recolter()
+        if gain <= 0.0:
+            return 0.0
+        energie_avant = agent.energie
+        agent.energie = float(np.clip(agent.energie + gain, 0.0, ENERGIE_MAX))
+        gain_effectif = agent.energie - energie_avant
+        if gain_effectif < gain:
+            plante.energie = min(plante.energie_max, plante.energie + (gain - gain_effectif))
+            plante.mettre_a_jour_taille()
+        self.logs.append(
+            f"[T{self.tour}] Agent {agent.id + 1} récolte {gain_effectif:.1f} énergie ({plante.id})"
+        )
+        return gain_effectif
+
     def seuils_adaptatifs(self):
         if len(self.prototypes_sensoriels) < 2:
             return {"forme": 0.25, "couleur": 0.32, "taille": 0.25, "mouv": 0.22, "depl": 0.22}
@@ -375,6 +400,7 @@ class MondeDynamique2D:
     def step(self):
         self.tour += 1
         self.mettre_a_jour_objets()
+        self.mettre_a_jour_flore()
         nouvelle_donnee = False
         for ag in self.agents:
             dist_home = float(np.linalg.norm(ag.pos - HOME_POS))
@@ -490,7 +516,19 @@ class MondeDynamique2D:
                             if not ag.chemin_aller or d != INVERSE_DIR[ag.chemin_aller[-1]]:
                                 dirs_valides.append(d)
                     if dirs_valides and len(ag.chemin_aller) < ag.budget_pas_dynamique(self.tour):
-                        d = random.choice(dirs_valides)
+                        if ag.energie < 75.0 and self.plantes:
+                            # Un agent en manque d'énergie privilégie une plante proche.
+                            d = min(
+                                dirs_valides,
+                                key=lambda direction: min(
+                                    float(np.linalg.norm(
+                                        ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE - plante.pos
+                                    ))
+                                    for plante in self.plantes
+                                ),
+                            )
+                        else:
+                            d = random.choice(dirs_valides)
                         ag.pos = ag.pos + DIRECTIONS[d] * AGENT_STEP_SIZE
                         ag.chemin_aller.append(d)
                         objets_vus = [
@@ -513,6 +551,16 @@ class MondeDynamique2D:
                                     ag.mode = "RETOUR"
                     else:
                         ag.mode = "RETOUR"
+            # Récolte automatique au contact : la flore constitue la réserve d'énergie.
+            if ag.energie < ENERGIE_MAX:
+                plantes_proches = sorted(
+                    self.plantes,
+                    key=lambda plante: float(np.linalg.norm(ag.pos - plante.pos)),
+                )
+                for plante in plantes_proches:
+                    if np.linalg.norm(ag.pos - plante.pos) <= DISTANCE_RECOLTE:
+                        if self.recolter_plante(ag, plante) > 0.0:
+                            break
             # Effets de zone : coût de déplacement climatique, gain selon fertilité.
             zone = self.zone_at(ag.pos)
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
