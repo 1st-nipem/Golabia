@@ -142,6 +142,7 @@ def run_pygame():
         stats = [
             ("Tour", monde.tour),
             ("Agents", len(monde.agents)),
+            ("Générations", max((agent.generation for agent in monde.agents), default=0)),
             ("Objets", len(monde.objets)),
             ("Plantes", len(monde.plantes)),
             ("Objets appris", len(monde.dictionnaire_objets)),
@@ -160,15 +161,16 @@ def run_pygame():
         draw_text(surface, "AGENTS", px, py, MUTED, small)
         py += 27
         for agent in monde.agents:
-            color = AGENT_COLORS[agent.id % len(AGENT_COLORS)]
+            color = agent.couleur_lignee
             pygame.draw.circle(surface, color, (px + 6, py + 8), 5)
-            draw_text(surface, f"Agent {agent.id + 1} · {agent.mode}", px + 18, py, TEXT, tiny)
+            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {agent.mode}", px + 18, py, TEXT, tiny)
             py += 17
             emo = agent.emotions
             emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
             draw_text(surface, emotional_line, px + 18, py, MUTED, tiny)
             py += 15
-            survival_line = f"Energie {agent.energie:.0f}  Santé {agent.sante:.0f}  Âge {agent.age}/{agent.longevite}"
+            parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
+            survival_line = f"Energie {agent.energie:.0f}  Santé {agent.sante:.0f}  Âge {agent.age}/{agent.longevite}  P:{parents}"
             draw_text(surface, survival_line, px + 18, py, MUTED, tiny)
             py += 20
         py += 4
