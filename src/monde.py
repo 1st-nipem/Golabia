@@ -12,6 +12,8 @@ from src.cerveaux.emotionnel import CerveauEmotionnel
 from src.cerveaux.vlm import VisionLanguageBrain, entrainer_vlm
 from src.nourriture import generer_plantes
 from src.genetique import Genome, forme_sensorielle, crossover, muter
+from src.faune import Faune
+from src.tribus import Tribu
 
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
@@ -23,7 +25,10 @@ class Agent:
         rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
         self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
         self.cooldown_reproduction = 0
-        self.pos = np.asarray(pos, dtype=np.float32).copy() if pos is not None else HOME_POS.copy()
+        self.cooldown_predation = 0
+        self.tribu_id = None
+        self.home_pos = HOME_POS.copy()
+        self.pos = np.asarray(pos, dtype=np.float32).copy() if pos is not None else self.home_pos.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
         self.sante = SANTE_INITIALE
@@ -33,6 +38,8 @@ class Agent:
         self.chronotype = self.genome.chronotype
         self.lieu_repos = "HOME"
         self.tours_repos = 0
+        self.pression_surpopulation = 0.0
+        self.tribus_reconnues = set()
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -43,6 +50,7 @@ class Agent:
     def budget_pas_dynamique(self, tour):
         base = (3 + tour // 15) * (0.75 + self.genome.get("vitesse_max") * 0.5)
         mod_emotion = 0.5 + self.emotions.confiance
+        base *= 1.0 + min(0.35, self.pression_surpopulation * 0.12)
         return int(np.clip(round(base * mod_emotion), 2, 14))
 
     def est_vivant(self):
@@ -64,8 +72,12 @@ class Agent:
         self.sante = min(SANTE_MAX, self.sante + RECUPERATION_SANTE_REPOS)
         return self.energie - energie_avant, self.sante - sante_avant
 
+    def signature_sociale(self):
+        """Signature visuelle héritée, normalisée pour la reconnaissance."""
+        return tuple(channel / 255.0 for channel in self.couleur_lignee)
+
     def reset_a_home(self):
-        self.pos = HOME_POS.copy()
+        self.pos = self.home_pos.copy()
         self.chemin_aller = []
         self.cible_rumeur = None
         self.trajet_planifie = []
@@ -160,6 +172,19 @@ class MondeDynamique2D:
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
         self.prochain_agent_id = len(self.agents)
+        self.faune = Faune(self)
+        self.tribus = []
+        for tribu_id, nom, couleur in (
+            (0, "Aube", (218, 164, 75)),
+            (1, "Crépuscule", (105, 145, 205)),
+        ):
+            membres = [agent for agent in self.agents if agent.id % 2 == tribu_id]
+            signatures = [agent.signature_sociale() for agent in membres]
+            signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
+            self.tribus.append(Tribu(tribu_id, nom, couleur, signature))
+            for agent in membres:
+                self.tribus[-1].accueillir(agent)
+        self.prochaine_tribu_id = len(self.tribus)
         self.rumeurs = []
         self.dictionnaire_objets = {}
         self.prototypes_sensoriels = []
@@ -182,7 +207,7 @@ class MondeDynamique2D:
             agent for agent in self.agents
             if agent.est_vivant()
             and agent.mode == "REPOS"
-            and float(np.linalg.norm(agent.pos - HOME_POS)) <= HOME_RADIUS
+            and float(np.linalg.norm(agent.pos - agent.home_pos)) <= HOME_RADIUS
             and agent.age >= AGE_REPRODUCTION_MIN
             and agent.energie >= ENERGIE_REPRODUCTION_MIN
             and agent.cooldown_reproduction <= 0
@@ -217,7 +242,7 @@ class MondeDynamique2D:
             4.0, WORLD_SIZE - 4.0,
         )
         if not self.position_libre(position):
-            position = HOME_POS.copy()
+            position = parent_a.home_pos.copy()
         enfant = Agent(
             self.prochain_agent_id,
             genome=genome,
@@ -227,6 +252,9 @@ class MondeDynamique2D:
         )
         self.prochain_agent_id += 1
         self.agents.append(enfant)
+        tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
+        tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
+        tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
         self.logs.append(
             f"[T{self.tour}] Naissance agent {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
@@ -255,7 +283,8 @@ class MondeDynamique2D:
 
     def predateur_percu(self, agent):
         """Détecte un prédateur proche sans confondre les objets d'apprentissage avec une menace."""
-        for predateur in self.predateurs:
+        predateurs = list(self.predateurs) + list(self.faune.predateurs)
+        for predateur in predateurs:
             position = getattr(predateur, "pos", None)
             if position is None:
                 continue
@@ -507,10 +536,148 @@ class MondeDynamique2D:
         self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
 
+    def _echanger_lexiques(self):
+        """Les rencontres proches transmettent les mots entre tribus."""
+        for index, premier in enumerate(self.agents):
+            for second in self.agents[index + 1:]:
+                if premier.tribu_id == second.tribu_id:
+                    continue
+                if float(np.linalg.norm(premier.pos - second.pos)) > 12.0:
+                    continue
+                tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
+                tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
+                if tribu_a and tribu_b:
+                    tribu_a.partager_avec(tribu_b)
+                    tribu_b.partager_avec(tribu_a)
+
+    def _fonder_nouveaux_homes(self):
+        """Un explorateur éloigné peut fonder un foyer viable pour sa lignée."""
+        if len(self.tribus) >= 6:
+            return
+        for agent in self.agents:
+            if agent.mode not in ("EXPLORE", "RETOUR"):
+                continue
+            tribu_origine = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            if tribu_origine is None:
+                continue
+            distance = float(np.linalg.norm(agent.pos - tribu_origine.home))
+            if distance < DISTANCE_FONDATION_HOME:
+                continue
+            zone = self.zone_at(agent.pos)
+            homes_proches = any(
+                float(np.linalg.norm(agent.pos - tribu.home)) < HOME_RADIUS * 2.5
+                for tribu in self.tribus
+            )
+            if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
+                    or not self.position_libre(agent.pos, marge=HOME_RADIUS)):
+                continue
+            nouvelle = Tribu(
+                self.prochaine_tribu_id,
+                couleur=agent.couleur_lignee,
+                signature=agent.signature_sociale(),
+                home=agent.pos,
+                home_mere=tribu_origine.home_mere,
+            )
+            self.prochaine_tribu_id += 1
+            tribu_origine.retirer(agent.id)
+            self.tribus.append(nouvelle)
+            nouvelle.accueillir(agent)
+            self.logs.append(f"[T{self.tour}] Fondation du foyer {nouvelle.nom} par l'agent {agent.id + 1}")
+            break
+
+    def _mettre_a_jour_reconnaissance_tribale(self):
+        """Les agents apprennent à identifier les signatures des groupes proches."""
+        for agent in self.agents:
+            agent.tribus_reconnues.add(agent.tribu_id)
+            for tribu in self.tribus:
+                if any(
+                    autre.id != agent.id
+                    and autre.tribu_id == tribu.id
+                    and float(np.linalg.norm(autre.pos - agent.pos)) <= 22.0
+                    for autre in self.agents
+                ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
+                    agent.tribus_reconnues.add(tribu.id)
+
+    def _tenter_predation_kiklos(self):
+        """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
+        for chasseur in self.agents:
+            if not chasseur.est_vivant():
+                continue
+            if chasseur.cooldown_predation > 0:
+                chasseur.cooldown_predation -= 1
+            if (chasseur.cooldown_predation > 0
+                    or chasseur.energie > SEUIL_FAMINE_PREDATION
+                    or chasseur.genome.get("agressivite") < 0.78):
+                continue
+
+            puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
+            proies_animales = [
+                animal for animal in self.faune.herbivores
+                if float(np.linalg.norm(animal.pos - chasseur.pos)) <= 5.0
+            ]
+            if proies_animales:
+                proie = min(proies_animales, key=lambda animal: animal.energie)
+                defense_proie = proie.fuite + proie.vitesse * BONUS_DEFENSE_COMBAT
+                if puissance > defense_proie:
+                    self.faune.animaux.remove(proie)
+                    gain = min(25.0, proie.valeur_nutritive * proie.taille * GAIN_ENERGIE_PREDATION)
+                    chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
+                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} chasse {proie.espece}")
+                else:
+                    chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
+                    chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
+                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à chasser {proie.espece}")
+                chasseur.cooldown_predation = 30
+                continue
+
+            cibles = [
+                cible for cible in self.agents
+                if cible is not chasseur and cible.est_vivant()
+                and float(np.linalg.norm(cible.pos - chasseur.pos)) <= 5.0
+            ]
+            if not cibles:
+                continue
+            cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
+            intra_tribu = cible.tribu_id == chasseur.tribu_id
+            if intra_tribu:
+                frein = 0.28 * (
+                    chasseur.genome.get("cohesion_tribu") + chasseur.genome.get("altruisme")
+                )
+                if chasseur.genome.get("agressivite") < 0.88 + frein:
+                    continue
+
+            defense = (
+                cible.genome.get("defense")
+                + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
+            )
+            if puissance > defense:
+                degats = 9.0 * cible.genome.get("taille") * (1.0 - 0.55 * cible.genome.get("defense"))
+                cible.sante = max(0.0, cible.sante - degats)
+                transfert = min(cible.energie, 12.0 * cible.genome.get("taille"))
+                cible.energie -= transfert
+                chasseur.energie = min(ENERGIE_MAX, chasseur.energie + transfert * GAIN_ENERGIE_PREDATION)
+                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
+            else:
+                chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
+                chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
+                cible.sante = max(0.0, cible.sante - 1.0)
+                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à attaquer l'agent {cible.id + 1}")
+            cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
+            chasseur.cooldown_predation = 45
+
     def step(self):
         self.tour += 1
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
+        self.faune.mettre_a_jour(self)
+        self._echanger_lexiques()
+        for tribu in self.tribus:
+            tribu.mettre_a_jour_pression()
+        for agent in self.agents:
+            tribu_agent = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
+        self._mettre_a_jour_reconnaissance_tribale()
+        self._tenter_predation_kiklos()
         nouvelle_donnee = False
         agents_morts = []
         for ag in self.agents:
@@ -521,7 +688,7 @@ class MondeDynamique2D:
                 agents_morts.append(ag)
                 self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
                 continue
-            dist_home = float(np.linalg.norm(ag.pos - HOME_POS))
+            dist_home = float(np.linalg.norm(ag.pos - ag.home_pos))
             if dist_home <= HOME_RADIUS:
                 if ag.mode == "RETOUR":
                     ag.emotions.sur_retour_home(succes_decouverte=ag.decouverte is not None)
@@ -553,6 +720,13 @@ class MondeDynamique2D:
                                 self.lexique_emergent["taille"][t_n] = mots_valides[2]
                                 self.lexique_emergent["mouvement"][m_n] = mots_valides[3]
                                 self.lexique_emergent["deplacement"][d_n] = mots_valides[4]
+                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                if tribu_locale:
+                                    for categorie, attribut, mot in zip(
+                                        ("forme", "couleur", "taille", "mouvement", "deplacement"),
+                                        (f_n, c_n, t_n, m_n, d_n), mots_valides,
+                                    ):
+                                        tribu_locale.apprendre(categorie, attribut, mot)
                                 self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin)
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
@@ -600,7 +774,7 @@ class MondeDynamique2D:
                     if self.position_libre(nouvelle_pos):
                         ag.pos = nouvelle_pos
                 else:
-                    vect_home = HOME_POS - ag.pos
+                    vect_home = ag.home_pos - ag.pos
                     norm = np.linalg.norm(vect_home)
                     if norm > 0.1:
                         ag.pos += (vect_home / norm) * min(AGENT_STEP_SIZE, norm)
@@ -710,6 +884,10 @@ class MondeDynamique2D:
                 ag.trajectoire_visuelle.pop(0)
         if agents_morts:
             morts_uniques = {id(agent) for agent in agents_morts}
+            for agent in agents_morts:
+                tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+                if tribu:
+                    tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
         if nouvelle_donnee:
             entrainer_vlm(
@@ -719,4 +897,5 @@ class MondeDynamique2D:
                 self.memoire_nav[-14:],
                 epochs=25,
             )
+        self._fonder_nouveaux_homes()
         self.tenter_reproduction()

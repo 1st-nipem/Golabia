@@ -16,6 +16,7 @@ from src.monde import (
     MondeDynamique2D,
     WORLD_SIZE,
 )
+from src.constantes import RAYON_TERRITOIRE_TRIBU
 
 WINDOW_WIDTH = 1260
 WINDOW_HEIGHT = 850
@@ -103,6 +104,9 @@ def run_pygame():
                         for x, y in agent.genome.points_forme(rayon=1.0)]
         pygame.draw.polygon(surface, color, shape_points)
         pygame.draw.polygon(surface, (25, 30, 40), shape_points, 1)
+        tribu = next((t for t in monde.tribus if t.id == agent.tribu_id), None)
+        if tribu:
+            pygame.draw.circle(surface, tribu.couleur, center, radius + 4, 2)
 
     def draw_object(surface, obj, rect):
         x, y = world_to_screen(obj["pos"], rect)
@@ -145,6 +149,8 @@ def run_pygame():
             ("Générations", max((agent.generation for agent in monde.agents), default=0)),
             ("Objets", len(monde.objets)),
             ("Plantes", len(monde.plantes)),
+            ("Faune", len(monde.faune.animaux)),
+            ("Tribus", len(monde.tribus)),
             ("Objets appris", len(monde.dictionnaire_objets)),
             ("Rumeurs", len(monde.rumeurs)),
             ("Découvertes Zero-Shot", monde.nb_zero_shot),
@@ -163,7 +169,8 @@ def run_pygame():
         for agent in monde.agents:
             color = agent.couleur_lignee
             pygame.draw.circle(surface, color, (px + 6, py + 8), 5)
-            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {agent.mode}", px + 18, py, TEXT, tiny)
+            nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
+            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}", px + 18, py, TEXT, tiny)
             py += 17
             emo = agent.emotions
             emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
@@ -183,6 +190,10 @@ def run_pygame():
         for category in categories:
             for attribute, word in monde.lexique_emergent.get(category, {}).items():
                 vocabulary.add((str(attribute), str(word)))
+        for tribu in monde.tribus:
+            for category, entries in tribu.lexique_partage.items():
+                for attribute, word in entries.items():
+                    vocabulary.add((str(attribute), str(word)))
         objects_by_id = {obj["id"]: obj for obj in monde.objets}
         for obj_id, learned in monde.dictionnaire_objets.items():
             obj = objects_by_id.get(obj_id)
@@ -238,14 +249,26 @@ def run_pygame():
             rayon_plante = max(2, int(plante.taille * scale))
             pygame.draw.circle(screen, plante.couleur, (px, py), rayon_plante)
             pygame.draw.circle(screen, (35, 95, 48), (px, py), rayon_plante, 1)
+        for animal in monde.faune.animaux:
+            ax, ay = world_to_screen(animal.pos, inner)
+            animal_color = (165, 82, 55) if animal.carnivore else (76, 145, 83)
+            animal_radius = max(3, int(animal.rayon * scale))
+            pygame.draw.circle(screen, animal_color, (ax, ay), animal_radius)
+            pygame.draw.circle(screen, (35, 40, 48), (ax, ay), animal_radius, 1)
         for ob in monde.obstacles:
             oc = world_to_screen(ob.pos, inner)
             couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
             pygame.draw.circle(screen, couleur_ob, oc, max(2, int(ob.rayon * scale)), 0)
             pygame.draw.circle(screen, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
-        home = world_to_screen(HOME_POS, inner)
-        pygame.draw.circle(screen, (245, 211, 76), home, max(5, int(HOME_RADIUS * scale)), 0)
-        pygame.draw.circle(screen, (190, 151, 37), home, max(5, int(HOME_RADIUS * scale)), 2)
+        for tribu in monde.tribus:
+            home = world_to_screen(tribu.home, inner)
+            rayon_territoire = max(8, int(RAYON_TERRITOIRE_TRIBU * scale))
+            pygame.draw.circle(screen, tribu.couleur, home, rayon_territoire, 1)
+            rayon_home = max(5, int(HOME_RADIUS * scale))
+            pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
+            pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
+            nom_home = tiny.render(tribu.nom, True, (25, 30, 40))
+            screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
         for agent in monde.agents:

@@ -102,3 +102,7 @@ def generer_plantes(zones, obstacles=(), nb_plantes: int = NB_PLANTES):
             )
         )
     return plantes
+
+
+# Le module historique de ressources expose aussi le modèle Animal pour compatibilité.
+from src.faune import AnimalFaune as Animal
