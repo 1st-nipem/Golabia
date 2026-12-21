@@ -86,6 +86,7 @@ def run_pygame():
     selection = None
     tribus_repliees = set()
     tribu_hitboxes = []
+    kiklos_hitboxes = []
     scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
@@ -171,6 +172,7 @@ def run_pygame():
 
     def draw_panel(surface, x, y, width, height):
         tribu_hitboxes.clear()
+        kiklos_hitboxes.clear()
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
         px = x + 18
         draw_text(surface, "GOLABIA", px, y + 18, TEXT, title_font)
@@ -192,6 +194,7 @@ def run_pygame():
         px = 18  # coordonnées horizontales relatives au panneau
         py = 0
         tribu_rows = []
+        kiklos_rows = []
 
         def stat_cell(cell_x, cell_y, cell_w, label, value):
             pygame.draw.rect(cst, (39, 47, 60), (cell_x, cell_y, cell_w, 36), border_radius=4)
@@ -409,11 +412,15 @@ def run_pygame():
             py += 22
             registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
             for tribu in monde.tribus:
+                membres_historiques = getattr(tribu, "membres_historiques", tribu.membres)
                 membres = sorted(
-                    (agent for agent in registre.values() if agent.tribu_id == tribu.id),
+                    (registre[agent_id] for agent_id in membres_historiques if agent_id in registre),
                     key=lambda agent: agent.id,
                 )
-                vivants = [agent for agent in membres if agent.est_vivant()]
+                vivants = [
+                    agent for agent in membres
+                    if agent.est_vivant() and agent.tribu_id == tribu.id
+                ]
                 repli = tribu.id in tribus_repliees
                 row_rect = pygame.Rect(px, py, width - 42, 22)
                 tribu_rows.append((row_rect, tribu.id))
@@ -432,6 +439,8 @@ def run_pygame():
                     color = agent.couleur_lignee if vivant else MUTED
                     pygame.draw.circle(cst, color, (px + 7, py + 6), 4)
                     etat = agent.mode if vivant else "MORT"
+                    ligne_kiklos = pygame.Rect(px, py - 2, width - 42, 17)
+                    kiklos_rows.append((ligne_kiklos, agent.id))
                     draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {etat}",
                               px + 17, py, TEXT if vivant else MUTED, tiny)
                     py += 15
@@ -458,6 +467,13 @@ def run_pygame():
             ).clip(zone_visible)
             if rect_ecran.width > 0 and rect_ecran.height > 0:
                 tribu_hitboxes.append((rect_ecran, tribu_id))
+        for row_rect, agent_id in kiklos_rows:
+            rect_ecran = pygame.Rect(
+                x + row_rect.x, content_top + row_rect.y - scroll,
+                row_rect.width, row_rect.height,
+            ).clip(zone_visible)
+            if rect_ecran.width > 0 and rect_ecran.height > 0:
+                kiklos_hitboxes.append((rect_ecran, agent_id))
         old_clip = surface.get_clip()
         surface.set_clip(pygame.Rect(x, content_top, width, ch))
         if ch > 0:
@@ -831,6 +847,17 @@ def run_pygame():
                             tribus_repliees.remove(tribu_id)
                         else:
                             tribus_repliees.add(tribu_id)
+                    elif getattr(event, "clicks", 1) >= 2 and any(
+                        rect.collidepoint(event.pos) for rect, _ in kiklos_hitboxes
+                    ):
+                        agent_id = next(
+                            ident for rect, ident in kiklos_hitboxes
+                            if rect.collidepoint(event.pos)
+                        )
+                        selection = ("kiklos", agent_id)
+                        vue_panneau = "infos"
+                        scroll_panneau["infos"] = 0
+                        status_message = f"Fiche du Kiklos {agent_id + 1}"
                     elif rects["play_pause"].collidepoint(event.pos):
                         paused = not paused
                         status_message = "Simulation en pause" if paused else "Simulation en cours"
