@@ -264,7 +264,9 @@ def test_cross_tribe_encounter_transmits_rumors_and_lexicon():
     first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     tribe_a = next(t for t in world.tribus if t.id == first.tribu_id)
-    tribe_b = next(t for t in world.tribus if t.id == second.tribu_id)
+    tribe_b = Tribu(1)
+    world.tribus.append(tribe_b)
+    tribe_b.accueillir(second)
     tribe_a.apprendre("forme", "triangle", "vo")
     world.rumeurs = [{
         "obj_id": "OBJ_TEST", "mots": ["vo", "fr", "re", "mi", "ta"],
