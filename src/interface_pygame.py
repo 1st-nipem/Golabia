@@ -50,6 +50,7 @@ def _snapshot_observatoire(monde):
         "plantes": len(monde.plantes),
         "faune": len(monde.faune.animaux),
         "objets_appris": len(monde.dictionnaire_objets),
+        "elements_nommes": len(getattr(monde, "dictionnaire_elements", {})),
         "rumeurs": len(monde.rumeurs),
         "zero_shot": int(monde.nb_zero_shot),
         "energie_moyenne": (
@@ -82,6 +83,11 @@ def run_pygame():
     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
     status_message = "Simulation en cours"
     vue_panneau = "monde"
+    selection = None
+    scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0}
+    contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0}
+    scrollbar_rects = {}
+    drag_scrollbar = False
     historique_observatoire = [_snapshot_observatoire(monde)]
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
@@ -96,6 +102,11 @@ def run_pygame():
             "slower": pygame.Rect(430, y, 44, 44),
             "faster": pygame.Rect(482, y, 44, 44),
         }
+
+    def defiler(delta):
+        """Fait défiler le panneau de droite, borné à la hauteur du contenu."""
+        max_scroll = scrollbar_rects.get("max_scroll", 0)
+        scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0) + delta, max_scroll))
 
     def map_rect_for(width, height):
         return pygame.Rect(20, 20, width - PANEL_WIDTH - 50, height - BOTTOM_HEIGHT - 40)
@@ -162,10 +173,10 @@ def run_pygame():
         px = x + 18
         draw_text(surface, "GOLABIA", px, y + 18, TEXT, title_font)
 
-        # Navigation entre les informations instantanées et l'observatoire.
+        # Navigation : informations instantanées, observatoire et fiche INFOS.
         tab_y = y + 58
-        tab_width = (width - 36) // 2
-        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"))):
+        tab_width = (width - 36) // 3
+        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"), ("infos", "INFOS"))):
             tab = pygame.Rect(px + index * tab_width, tab_y, tab_width - 4, 30)
             active = vue_panneau == key
             pygame.draw.rect(surface, BLUE if active else (43, 51, 65), tab, border_radius=5)
@@ -174,18 +185,28 @@ def run_pygame():
                                      tab.centery - label_img.get_height() // 2))
 
         content_top = tab_y + 44
-        old_clip = surface.get_clip()
-        surface.set_clip(pygame.Rect(x, content_top, width, max(0, height - content_top)))
+        ch = max(0, height - content_top)
+        cst = pygame.Surface((width, 6000), pygame.SRCALPHA)
+        px = 18  # coordonnées horizontales relatives au panneau
+        py = 0
+
+        def stat_cell(cell_x, cell_y, cell_w, label, value):
+            pygame.draw.rect(cst, (39, 47, 60), (cell_x, cell_y, cell_w, 36), border_radius=4)
+            draw_text(cst, label, cell_x + 7, cell_y + 4, MUTED, tiny)
+            value_img = small.render(str(value), True, TEXT)
+            cst.blit(value_img, (cell_x + 7, cell_y + 18))
+
         if vue_panneau == "observatoire":
-            draw_text(surface, "ÉVOLUTION EN DIRECT", px, content_top, MUTED, small)
+            draw_text(cst, "ÉVOLUTION EN DIRECT", px, py, MUTED, small)
             latest = historique_observatoire[-1] if historique_observatoire else _snapshot_observatoire(monde)
-            py = content_top + 26
+            py += 26
             stats = [
-                ("Population", latest["agents"]),
+                ("Kiklos", latest["agents"]),
                 ("Tribus", latest["tribus"]),
                 ("Plantes", latest["plantes"]),
                 ("Faune", latest["faune"]),
                 ("Objets appris", latest["objets_appris"]),
+                ("Éléments nommés", latest["elements_nommes"]),
                 ("Rumeurs actives", latest["rumeurs"]),
                 ("Découvertes Zero-Shot", latest["zero_shot"]),
                 ("Génération max.", latest["generation_max"]),
@@ -194,20 +215,13 @@ def run_pygame():
             for index, (label, value) in enumerate(stats):
                 col = index % 2
                 row = index // 2
-                cell_x = px + col * ((width - 40) // 2)
-                cell_y = py + row * 43
-                pygame.draw.rect(surface, (39, 47, 60),
-                                 (cell_x, cell_y, (width - 44) // 2, 36), border_radius=4)
-                draw_text(surface, label, cell_x + 7, cell_y + 4, MUTED, tiny)
-                value_img = small.render(str(value), True, TEXT)
-                surface.blit(value_img, (cell_x + 7, cell_y + 18))
-
-            graph_y = py + 3 * 43 + 10
-            draw_text(surface, "TENDANCES : POPULATION ET APPRENTISSAGE", px, graph_y, MUTED, small)
+                stat_cell(px + col * ((width - 40) // 2), py + row * 43, (width - 44) // 2, label, value)
+            py += 5 * 43 + 10
+            draw_text(cst, "TENDANCES : POPULATION ET APPRENTISSAGE", px, py, MUTED, small)
 
             def draw_series_chart(chart_rect, key, color, label):
-                pygame.draw.rect(surface, (35, 42, 54), chart_rect, border_radius=4)
-                pygame.draw.line(surface, (75, 85, 101),
+                pygame.draw.rect(cst, (35, 42, 54), chart_rect, border_radius=4)
+                pygame.draw.line(cst, (75, 85, 101),
                                  (chart_rect.left + 8, chart_rect.bottom - 17),
                                  (chart_rect.right - 8, chart_rect.bottom - 17), 1)
                 values = [point[key] for point in historique_observatoire]
@@ -215,83 +229,100 @@ def run_pygame():
                     maximum = max(1.0, float(max(values)))
                     points = []
                     for index, value in enumerate(values):
-                        px_graph = chart_rect.left + 8 + index * (chart_rect.width - 16) / (len(values) - 1)
-                        py_graph = chart_rect.bottom - 17 - (float(value) / maximum) * (chart_rect.height - 30)
-                        points.append((int(px_graph), int(py_graph)))
+                        cx_graph = chart_rect.left + 8 + index * (chart_rect.width - 16) / (len(values) - 1)
+                        cy_graph = chart_rect.bottom - 17 - (float(value) / maximum) * (chart_rect.height - 30)
+                        points.append((int(cx_graph), int(cy_graph)))
                     if len(points) > 1:
-                        pygame.draw.lines(surface, color, False, points, 2)
-                draw_text(surface, f"{label} : {values[-1] if values else 0}",
+                        pygame.draw.lines(cst, color, False, points, 2)
+                draw_text(cst, f"{label} : {values[-1] if values else 0}",
                           chart_rect.left + 8, chart_rect.top + 5, TEXT, tiny)
 
             chart_height = 76
             draw_series_chart(
-                pygame.Rect(px, graph_y + 22, width - 36, chart_height),
-                "agents", GREEN, "Agents"
+                pygame.Rect(px, py + 22, width - 36, chart_height),
+                "agents", GREEN, "Kiklos"
             )
             draw_series_chart(
-                pygame.Rect(px, graph_y + 106, width - 36, chart_height),
+                pygame.Rect(px, py + 106, width - 36, chart_height),
                 "tribus", BLUE, "Tribus"
             )
             draw_series_chart(
-                pygame.Rect(px, graph_y + 190, width - 36, chart_height),
+                pygame.Rect(px, py + 190, width - 36, chart_height),
                 "objets_appris", ORANGE, "Objets appris"
             )
-            events_y = graph_y + 278
-            pygame.draw.line(surface, (65, 74, 88), (px, events_y), (x + width - 18, events_y), 1)
-            draw_text(surface, "ÉVÉNEMENTS RÉCENTS", px, events_y + 10, MUTED, small)
-            for index, log in enumerate(reversed(monde.logs[-8:])):
+            events_y = py + 278
+            pygame.draw.line(cst, (65, 74, 88), (px, events_y), (width - 18, events_y), 1)
+            draw_text(cst, "ÉVÉNEMENTS RÉCENTS", px, events_y + 10, MUTED, small)
+            for index, log in enumerate(reversed(monde.logs[-16:])):
                 event_text = str(log)
                 if len(event_text) > 43:
                     event_text = event_text[:40] + "..."
-                draw_text(surface, event_text, px, events_y + 34 + index * 19, TEXT, tiny)
+                draw_text(cst, event_text, px, events_y + 34 + index * 19, TEXT, tiny)
+                py = events_y + 34 + index * 19
+            py += 40
+        elif vue_panneau == "infos":
+            draw_text(cst, "FICHE DE L'ÉLÉMENT SÉLECTIONNÉ", px, py, MUTED, small)
+            py += 26
+            rows = infos_du_element_selectionne()
+            if not rows:
+                draw_text(cst, "Cliquez un élément sur la carte :", px, py, MUTED, tiny)
+                py += 18
+                draw_text(cst, "kiklos, objet, plante, animal,", px, py, MUTED, tiny)
+                py += 16
+                draw_text(cst, "obstacle ou zone climatique.", px, py, MUTED, tiny)
+                py += 16
+            else:
+                for label, value in rows:
+                    draw_text(cst, label, px, py, MUTED, tiny)
+                    value_img = small.render(str(value), True, TEXT)
+                    cst.blit(value_img, (px + 130, py))
+                    py += 20
         else:
-            py = content_top
-            draw_text(surface, "MONDE", px, py, MUTED, small)
+            draw_text(cst, "MONDE", px, py, MUTED, small)
             py += 24
             stats = [
                 ("Tour", monde.tour),
-                ("Agents", len(monde.agents)),
+                ("Kiklos", len(monde.agents)),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
                 ("Objets", len(monde.objets)),
                 ("Plantes", len(monde.plantes)),
                 ("Faune", len(monde.faune.animaux)),
                 ("Tribus", len(monde.tribus)),
                 ("Objets appris", len(monde.dictionnaire_objets)),
+                ("Éléments nommés", len(getattr(monde, "dictionnaire_elements", {}))),
                 ("Rumeurs", len(monde.rumeurs)),
                 ("Découvertes Zero-Shot", monde.nb_zero_shot),
                 ("Luminosité", f"{monde.luminosite():.2f}"),
             ]
             for label, value in stats:
-                draw_text(surface, label, px, py, MUTED, small)
+                draw_text(cst, label, px, py, MUTED, small)
                 value_img = small.render(str(value), True, TEXT)
-                surface.blit(value_img, (x + width - 22 - value_img.get_width(), py))
+                cst.blit(value_img, (width - 22 - value_img.get_width(), py))
                 py += 24
             py += 5
-            pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 18, py), 1)
+            pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
             py += 10
-            draw_text(surface, "AGENTS", px, py, MUTED, small)
+            draw_text(cst, "KIKLOS", px, py, MUTED, small)
             py += 22
             for agent in monde.agents:
-                if py + 48 > height:
-                    break
                 color = agent.couleur_lignee
-                pygame.draw.circle(surface, color, (px + 5, py + 6), 4)
+                pygame.draw.circle(cst, color, (px + 5, py + 6), 4)
                 nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
-                draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}",
+                draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}",
                           px + 14, py, TEXT, tiny)
                 py += 15
                 emo = agent.emotions
                 emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
-                draw_text(surface, emotional_line, px + 14, py, MUTED, tiny)
+                draw_text(cst, emotional_line, px + 14, py, MUTED, tiny)
                 py += 15
                 parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
-                draw_text(surface, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
+                draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
                           px + 14, py, MUTED, tiny)
                 py += 19
-            if py + 35 < height:
-                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 18, py), 1)
+            if py + 35 < 5990:
+                pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
                 py += 9
-                draw_text(surface, "VOCABULAIRE", px, py, MUTED, small)
+                draw_text(cst, "VOCABULAIRE", px, py, MUTED, small)
                 py += 20
                 vocabulary = set()
                 categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
@@ -309,13 +340,159 @@ def run_pygame():
                         for attribute, word in zip(obj["attributs"], learned["mots"]):
                             vocabulary.add((str(attribute), str(word)))
                 for attribute, word in sorted(vocabulary, key=lambda pair: (pair[0], pair[1])):
-                    if py + 16 > height:
-                        break
-                    draw_text(surface, f"{attribute} = {word}", px, py, TEXT, tiny)
+                    draw_text(cst, f"{attribute} = {word}", px, py, TEXT, tiny)
                     py += 16
                 if not vocabulary:
-                    draw_text(surface, "Aucun mot appris.", px, py, MUTED, tiny)
+                    draw_text(cst, "Aucun mot appris.", px, py, MUTED, tiny)
+
+        # Barre de défilement verticale du panneau.
+        contenu_hauteur[vue_panneau] = max(contenu_hauteur.get(vue_panneau, 0), min(py + 24, 5990))
+        max_scroll = max(0, contenu_hauteur[vue_panneau] - ch)
+        scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
+        scroll = scroll_panneau[vue_panneau]
+        old_clip = surface.get_clip()
+        surface.set_clip(pygame.Rect(x, content_top, width, ch))
+        if ch > 0:
+            surface.blit(cst, (x, content_top), pygame.Rect(0, scroll, width, min(ch, 6000 - scroll)))
+        dessiner_scrollbar(surface, x, width, content_top, ch, max_scroll)
         surface.set_clip(old_clip)
+
+    def nom_decor(cle):
+        entree = monde.dictionnaire_elements.get(cle)
+        return " ".join(entree["mots"]) if entree else None
+
+    def trouver_selection(world_pos):
+        """Retourne (type, id) pour l'élément le plus proche du clic sur la carte."""
+        candidats = []
+        for obj in monde.objets:
+            candidats.append((math.dist(obj["pos"], world_pos), "objet", obj["id"], 8.0))
+        for agent in monde.agents:
+            if agent.est_vivant():
+                candidats.append((math.dist(agent.pos, world_pos), "kiklos", agent.id, 9.0))
+        for plante in monde.plantes:
+            candidats.append((math.dist(plante.pos, world_pos), "plante", plante.id, 7.0))
+        for animal in monde.faune.animaux:
+            candidats.append((math.dist(animal.pos, world_pos), "animal", animal.id, 8.0))
+        for ob in monde.obstacles:
+            candidats.append((max(0.0, math.dist(ob.pos, world_pos) - ob.rayon), "obstacle", ob.id, 4.0))
+        meilleure = None
+        for dist, type_e, ident, portee in candidats:
+            if dist <= portee and (meilleure is None or dist < meilleure[0]):
+                meilleure = (dist, type_e, ident)
+        if meilleure:
+            return (meilleure[1], meilleure[2])
+        return ("zone", monde.zone_at(world_pos).id)
+
+    def infos_du_element_selectionne():
+        if not selection:
+            return []
+        type_e, ident = selection
+        if type_e == "objet":
+            obj = next((o for o in monde.objets if o["id"] == ident), None)
+            if not obj:
+                return []
+            f_n, c_n, t_n, m_n, d_n = obj["attributs"]
+            appris = monde.dictionnaire_objets.get(ident)
+            rows = [
+                ("Type", "objet"), ("Identifiant", ident),
+                ("Forme", f_n), ("Couleur", c_n), ("Taille", t_n),
+                ("Mouvement", m_n), ("Déplacement", d_n),
+                ("Position", f"({float(obj['pos'][0]):.0f}, {float(obj['pos'][1]):.0f})"),
+                ("Nom émergent", " ".join(appris["mots"]) if appris else "non nommé"),
+            ]
+            rumeur = next((r for r in monde.rumeurs if r["obj_id"] == ident), None)
+            if rumeur:
+                rows.append(("Rumeur", " ".join(rumeur["mots"])))
+            return rows
+        if type_e == "kiklos":
+            agent = next((a for a in monde.agents if a.id == ident), None)
+            if not agent:
+                return []
+            nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
+            emo = agent.emotions
+            parents = "+".join(str(p + 1) for p in agent.parents) or "fondateur"
+            return [
+                ("Type", "kiklos"), ("Identifiant", f"Kiklos {agent.id + 1}"),
+                ("Génération", agent.generation), ("Tribu", nom_tribu),
+                ("Mode", agent.mode), ("Énergie", f"{agent.energie:.0f}"),
+                ("Santé", f"{agent.sante:.0f}"), ("Âge", f"{agent.age}/{agent.longevite}"),
+                ("Parents", parents),
+                ("Confiance", f"{emo.confiance:.2f}"), ("Curiosité", f"{emo.curiosite:.2f}"),
+                ("Calme", f"{emo.calme:.2f}"), ("Sociabilité", f"{emo.sociabilite:.2f}"),
+            ]
+        if type_e == "plante":
+            plante = next((p for p in monde.plantes if p.id == ident), None)
+            if not plante:
+                return []
+            zone = next((z for z in monde.zones if z.id == plante.zone_id), None)
+            nomme = monde.dictionnaire_elements.get(f"DECOR_{plante.id}")
+            return [
+                ("Type", "plante"), ("Identifiant", plante.id),
+                ("Énergie", f"{plante.energie:.0f}/{plante.energie_max:.0f}"),
+                ("Taille", f"{plante.taille:.2f}"),
+                ("Zone", zone.nom if zone else plante.zone_id),
+                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
+            ]
+        if type_e == "animal":
+            animal = next((a for a in monde.faune.animaux if a.id == ident), None)
+            if not animal:
+                return []
+            nomme = monde.dictionnaire_elements.get(f"DECOR_ANIMAL_{animal.id}")
+            return [
+                ("Type", "faune"), ("Identifiant", animal.id),
+                ("Espèce", animal.espece),
+                ("Régime", "carnivore" if animal.carnivore else "herbivore"),
+                ("Énergie", f"{animal.energie:.0f}"), ("Santé", f"{animal.sante:.0f}"),
+                ("Vitesse", f"{animal.vitesse:.2f}"),
+                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
+            ]
+        if type_e == "obstacle":
+            ob = next((o for o in monde.obstacles if o.id == ident), None)
+            if not ob:
+                return []
+            nomme = monde.dictionnaire_elements.get(f"DECOR_OBSTACLE_{ob.id}")
+            return [
+                ("Type", "obstacle"), ("Identifiant", ob.id), ("Nature", ob.type),
+                ("Rayon", f"{ob.rayon:.1f}"),
+                ("Position", f"({float(ob.pos[0]):.0f}, {float(ob.pos[1]):.0f})"),
+                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
+            ]
+        if type_e == "zone":
+            zone = next((z for z in monde.zones if z.id == ident), None)
+            if not zone:
+                return []
+            nomme = monde.dictionnaire_elements.get(f"DECOR_ZONE_{zone.id}")
+            return [
+                ("Type", "zone climatique"), ("Identifiant", zone.id), ("Nom", zone.nom),
+                ("Température", f"{zone.temperature:.2f}"), ("Humidité", f"{zone.humidite:.2f}"),
+                ("Fertilité", f"{zone.fertilite:.2f}"), ("Rayon", f"{zone.rayon:.0f}"),
+                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
+            ]
+        return []
+
+    def dessiner_scrollbar(surface, x_panel, width_panel, content_top, ch, max_scroll):
+        """Barre de scroll up/down avec pouce draggable."""
+        if ch <= 10:
+            return
+        track = pygame.Rect(x_panel + width_panel - 14, content_top + 2, 10, max(24, ch - 4))
+        pygame.draw.rect(surface, (43, 51, 65), track, border_radius=4)
+        contenu = max(ch, contenu_hauteur.get(vue_panneau, 0))
+        thumb_h = max(24, int(track.height * min(1.0, ch / contenu)))
+        pos = 0 if max_scroll <= 0 else int((scroll_panneau[vue_panneau] / max_scroll) * (track.height - thumb_h))
+        thumb = pygame.Rect(track.x, track.y + pos, 10, thumb_h)
+        up = pygame.Rect(track.x, track.y - 15, 10, 13)
+        down = pygame.Rect(track.x, track.bottom + 2, 10, 13)
+        scrollbar_rects["track"] = track
+        scrollbar_rects["thumb"] = thumb
+        scrollbar_rects["up"] = up
+        scrollbar_rects["down"] = down
+        scrollbar_rects["max_scroll"] = max_scroll
+        for rect in (thumb, up, down):
+            pygame.draw.rect(surface, (110, 124, 145), rect, border_radius=3)
+        fleche_haut = tiny.render("▲", True, (30, 35, 44))
+        fleche_bas = tiny.render("▼", True, (30, 35, 44))
+        surface.blit(fleche_haut, (up.x + 1, up.y))
+        surface.blit(fleche_bas, (down.x + 1, down.y))
 
     def draw():
         width, height = screen.get_size()
@@ -362,10 +539,56 @@ def run_pygame():
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
             nom_home = tiny.render(f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
             screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
+        # Noms émergents donnés par les kiklos au décor.
+        for plante in monde.plantes:
+            pos_ecran = world_to_screen(plante.pos, inner)
+            nom = nom_decor(f"DECOR_{plante.id}")
+            if nom:
+                lbl = tiny.render(nom, True, (38, 43, 52))
+                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
+                                  pos_ecran[1] + max(2, int(plante.taille * scale)) + 2))
+        for animal in monde.faune.animaux:
+            pos_ecran = world_to_screen(animal.pos, inner)
+            nom = nom_decor(f"DECOR_ANIMAL_{animal.id}")
+            if nom:
+                lbl = tiny.render(nom, True, (38, 43, 52))
+                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
+                                  pos_ecran[1] + max(3, int(animal.rayon * scale)) + 2))
+        for ob in monde.obstacles:
+            pos_ecran = world_to_screen(ob.pos, inner)
+            nom = nom_decor(f"DECOR_OBSTACLE_{ob.id}")
+            if nom:
+                lbl = tiny.render(nom, True, (38, 43, 52))
+                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
+                                  pos_ecran[1] + max(2, int(ob.rayon * scale)) + 2))
+        for zone in monde.zones:
+            pos_ecran = world_to_screen(zone.centre, inner)
+            nom = nom_decor(f"DECOR_ZONE_{zone.id}")
+            if nom:
+                lbl = tiny.render(nom, True, (25, 30, 40))
+                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2, pos_ecran[1] - 8))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
         for agent in monde.agents:
             draw_agent(screen, agent, inner)
+
+        if selection:
+            type_sel, id_sel = selection
+            pos_sel = None
+            if type_sel == "objet":
+                pos_sel = next((o["pos"] for o in monde.objets if o["id"] == id_sel), None)
+            elif type_sel == "kiklos":
+                pos_sel = next((a.pos for a in monde.agents if a.id == id_sel and a.est_vivant()), None)
+            elif type_sel == "plante":
+                pos_sel = next((p.pos for p in monde.plantes if p.id == id_sel), None)
+            elif type_sel == "animal":
+                pos_sel = next((a.pos for a in monde.faune.animaux if a.id == id_sel), None)
+            elif type_sel == "obstacle":
+                pos_sel = next((o.pos for o in monde.obstacles if o.id == id_sel), None)
+            elif type_sel == "zone":
+                pos_sel = next((z.centre for z in monde.zones if z.id == id_sel), None)
+            if pos_sel is not None:
+                pygame.draw.circle(screen, (30, 34, 44), world_to_screen(pos_sel, inner), 12, 2)
 
         luminosite = monde.luminosite()
         if luminosite < 0.999:
@@ -460,7 +683,16 @@ def run_pygame():
                     context_menu = None
                     if (width - PANEL_WIDTH + 18 <= event.pos[0] < width - 18
                             and 58 <= event.pos[1] < 88):
-                        vue_panneau = "monde" if event.pos[0] < width - PANEL_WIDTH + 18 + (PANEL_WIDTH - 36) // 2 else "observatoire"
+                        onglets = ("monde", "observatoire", "infos")
+                        largeur_onglet = (PANEL_WIDTH - 36) // 3
+                        index_onglet = min(2, (event.pos[0] - (width - PANEL_WIDTH + 18)) // largeur_onglet)
+                        vue_panneau = onglets[index_onglet]
+                    elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
+                        defiler(-45)
+                    elif scrollbar_rects.get("down") and scrollbar_rects["down"].collidepoint(event.pos):
+                        defiler(45)
+                    elif scrollbar_rects.get("thumb") and scrollbar_rects["thumb"].collidepoint(event.pos):
+                        drag_scrollbar = True
                     elif rects["play"].collidepoint(event.pos):
                         paused = False
                         status_message = "Simulation en cours"
@@ -473,6 +705,8 @@ def run_pygame():
                         accumulator = 0
                         paused = False
                         selected_id = None
+                        selection = None
+                        scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0}
                         context_menu = None
                         status_message = "Simulation réinitialisée — tour 0"
                     elif rects["slower"].collidepoint(event.pos):
@@ -481,16 +715,28 @@ def run_pygame():
                         speed = min(8.0, speed * 2)
                     elif inner.collidepoint(event.pos):
                         world_pos = screen_to_world(event.pos, inner)
-                        if monde.objets:
-                            nearest = min(monde.objets,
-                                          key=lambda o: math.dist(o["pos"], world_pos))
-                            selected_id = nearest["id"] if math.dist(nearest["pos"], world_pos) <= 7 else None
+                        selection = trouver_selection(world_pos)
+                        selected_id = selection[1] if selection and selection[0] == "objet" else None
+                        if selection:
+                            vue_panneau = "infos"
+                            status_message = "Élément sélectionné — voir l'onglet INFOS"
                 elif event.button == 3 and inner.collidepoint(event.pos):
                     context_world_pos = screen_to_world(event.pos, inner)
                     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
                     menu_x = min(event.pos[0], width - 285)
                     menu_y = min(event.pos[1], height - BOTTOM_HEIGHT - 230)
                     context_menu = pygame.Rect(max(5, menu_x), max(5, menu_y), 270, 225)
+            elif event.type == pygame.MOUSEBUTTONUP:
+                drag_scrollbar = False
+            elif event.type == pygame.MOUSEMOTION and drag_scrollbar:
+                track = scrollbar_rects.get("track")
+                thumb = scrollbar_rects.get("thumb")
+                max_scroll = scrollbar_rects.get("max_scroll", 0)
+                if track and thumb and max_scroll > 0:
+                    ratio = (event.pos[1] - thumb.height / 2 - track.y) / max(1, track.height - thumb.height)
+                    scroll_panneau[vue_panneau] = max(0, min(int(ratio * max_scroll), max_scroll))
+            elif event.type == pygame.MOUSEWHEEL:
+                defiler(-int(event.y * 45))
 
         if not paused:
             accumulator += int(dt * speed)

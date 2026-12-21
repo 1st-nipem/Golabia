@@ -113,11 +113,11 @@ class AnimalFaune:
             cible.energie = max(0.0, cible.energie - 3.5)
             cible.emotions.calme = max(0.0, cible.emotions.calme - 0.08)
             self.energie = min(100.0, self.energie + 8.0)
-            monde.logs.append(f"[T{monde.tour}] {self.espece} attaque l'agent {cible.id + 1}")
+            monde.logs.append(f"[T{monde.tour}] {self.espece} attaque le kiklos {cible.id + 1}")
         else:
             self.energie = max(0.0, self.energie - COUT_ATTAQUE_RATEE)
             self.sante = max(0.0, self.sante - DEGATS_ATTAQUE_RATEE)
-            monde.logs.append(f"[T{monde.tour}] {self.espece} échoue à attaquer l'agent {cible.id + 1}")
+            monde.logs.append(f"[T{monde.tour}] {self.espece} échoue à attaquer le kiklos {cible.id + 1}")
         self.cooldown_attaque = 18
 
     def mettre_a_jour(self, monde):

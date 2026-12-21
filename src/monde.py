@@ -49,10 +49,10 @@ class Agent:
         self.decouverte = None
 
     def budget_pas_dynamique(self, tour):
-        base = (3 + tour // 15) * (0.75 + self.genome.get("vitesse_max") * 0.5)
+        base = (4 + tour // 10) * (0.75 + self.genome.get("vitesse_max") * 0.5)
         mod_emotion = 0.5 + self.emotions.confiance
         base *= 1.0 + min(0.35, self.pression_surpopulation * 0.12)
-        return int(np.clip(round(base * mod_emotion), 2, 14))
+        return int(np.clip(round(base * mod_emotion), 2, 30))
 
     def est_vivant(self):
         return self.energie > 0.0 and self.sante > 0.0 and self.age < self.longevite
@@ -190,6 +190,8 @@ class MondeDynamique2D:
         self._priorite_recolte = {}
         self._metissages_tour = set()
         self.dictionnaire_objets = {}
+        self.dictionnaire_elements = {}
+        self._decor_nomme_tour = False
         self.prototypes_sensoriels = []
         self.lexique_emergent = {
             "forme": {}, "couleur": {}, "taille": {}, "mouvement": {}, "deplacement": {}
@@ -279,7 +281,7 @@ class MondeDynamique2D:
         tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
         self.logs.append(
-            f"[T{self.tour}] Naissance agent {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
+            f"[T{self.tour}] Naissance kiklos {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
         )
         return enfant
 
@@ -493,7 +495,7 @@ class MondeDynamique2D:
             plante.energie = min(plante.energie_max, plante.energie + (gain - gain_effectif))
             plante.mettre_a_jour_taille()
         self.logs.append(
-            f"[T{self.tour}] Agent {agent.id + 1} récolte {gain_effectif:.1f} énergie ({plante.id})"
+            f"[T{self.tour}] Kiklos {agent.id + 1} récolte {gain_effectif:.1f} énergie ({plante.id})"
         )
         return gain_effectif
 
@@ -766,11 +768,11 @@ class MondeDynamique2D:
                     self.faune.animaux.remove(proie)
                     gain = min(25.0, proie.valeur_nutritive * proie.taille * GAIN_ENERGIE_PREDATION)
                     chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
-                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} chasse {proie.espece}")
+                    self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} chasse {proie.espece}")
                 else:
                     chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
                     chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
-                    self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à chasser {proie.espece}")
+                    self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} échoue à chasser {proie.espece}")
                 chasseur.cooldown_predation = 30
                 continue
 
@@ -800,14 +802,74 @@ class MondeDynamique2D:
                 transfert = min(cible.energie, 12.0 * cible.genome.get("taille"))
                 cible.energie -= transfert
                 chasseur.energie = min(ENERGIE_MAX, chasseur.energie + transfert * GAIN_ENERGIE_PREDATION)
-                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} attaque l'agent {cible.id + 1} (prédation)")
+                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} attaque le kiklos {cible.id + 1} (prédation)")
             else:
                 chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
                 chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
                 cible.sante = max(0.0, cible.sante - 1.0)
-                self.logs.append(f"[T{self.tour}] Agent {chasseur.id + 1} échoue à attaquer l'agent {cible.id + 1}")
+                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} échoue à attaquer le kiklos {cible.id + 1}")
             cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
             chasseur.cooldown_predation = 45
+
+    def _capteur_element(self, couleur_rgb, taille_norm, mouv=0.0, depl=0.0, forme=(0.5, 0.5)):
+        """Capteur synthétique 8D pour un élément du décor (même code sensoriel que les objets)."""
+        rgb = [max(0.0, min(1.0, float(c))) for c in couleur_rgb]
+        return list(forme) + rgb + [float(np.clip(taille_norm, 0.0, 1.0)), float(mouv), float(depl)]
+
+    def _nommer_elements_decor(self, agent):
+        """Les kiklos nomment aussi le décor : plantes, faune, obstacles et zones climatiques."""
+        if agent.mode != "EXPLORE" or agent.decouverte is not None:
+            return
+        portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
+
+        def visible(pos):
+            return float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - agent.pos)) <= portee
+
+        candidats = []
+        for plante in self.plantes:
+            cle = f"DECOR_{plante.id}"
+            if cle not in self.dictionnaire_elements and visible(plante.pos):
+                candidats.append((plante.pos, cle, f"plante ({plante.id})", self._capteur_element(
+                    [c / 255.0 for c in plante.couleur], min(1.0, plante.taille / 4.5))))
+        for animal in self.faune.animaux:
+            cle = f"DECOR_ANIMAL_{animal.id}"
+            if cle not in self.dictionnaire_elements and visible(animal.pos):
+                couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
+                candidats.append((animal.pos, cle, f"faune {animal.espece}", self._capteur_element(
+                    couleur, min(1.0, animal.taille / 1.5),
+                    mouv=0.90 if animal.carnivore else 0.45, depl=0.85)))
+        for ob in self.obstacles:
+            cle = f"DECOR_OBSTACLE_{ob.id}"
+            if cle not in self.dictionnaire_elements and visible(ob.pos):
+                couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
+                candidats.append((ob.pos, cle, f"obstacle {ob.type}", self._capteur_element(
+                    couleur, min(1.0, ob.rayon / 9.0))))
+        for zone in self.zones:
+            cle = f"DECOR_ZONE_{zone.id}"
+            if cle in self.dictionnaire_elements:
+                continue
+            dist_zone = float(np.linalg.norm(agent.pos - zone.centre))
+            if dist_zone <= max(portee, zone.rayon * 0.45):
+                candidats.append((zone.centre, cle, f"zone {zone.nom}", self._capteur_element(
+                    [c / 255.0 for c in zone.couleur], 1.0)))
+        if not candidats:
+            return
+        pos_cible, cle, categorie, capteur = min(
+            candidats,
+            key=lambda item: float(np.linalg.norm(np.asarray(item[0], dtype=np.float32) - agent.pos)),
+        )
+        mots = self.composer_phrase_5_mots(capteur)
+        self.dictionnaire_elements[cle] = {
+            "mots": mots,
+            "capteur": capteur,
+            "categorie": categorie,
+            "pos": (float(pos_cible[0]), float(pos_cible[1])),
+        }
+        self.memoire_visuelle.append((capteur, mots))
+        self._decor_nomme_tour = True
+        self.logs.append(
+            f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
+        )
 
     def step(self):
         self.tour += 1
@@ -825,6 +887,7 @@ class MondeDynamique2D:
         self._mettre_a_jour_reconnaissance_tribale()
         self._tenter_predation_kiklos()
         nouvelle_donnee = False
+        self._decor_nomme_tour = False
         agents_morts = []
         for ag in self.agents:
             if ag.cooldown_reproduction > 0:
@@ -832,7 +895,7 @@ class MondeDynamique2D:
             ag.age += 1
             if not ag.est_vivant():
                 agents_morts.append(ag)
-                self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
+                self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
                 continue
             dist_home = float(np.linalg.norm(ag.pos - ag.home_pos))
             if dist_home <= HOME_RADIUS:
@@ -958,6 +1021,7 @@ class MondeDynamique2D:
                     for o in self.objets
                 )
                 ag.emotions.mettre_a_jour_pas(dist_home, objet_rapide_proche=objet_rapide_proche)
+                self._nommer_elements_decor(ag)
                 if ag.emotions.confiance < 0.25:
                     ag.mode = "RETOUR"
                 else:
@@ -970,7 +1034,7 @@ class MondeDynamique2D:
                             if not ag.chemin_aller or d != INVERSE_DIR[ag.chemin_aller[-1]]:
                                 dirs_valides.append(d)
                     if dirs_valides and len(ag.chemin_aller) < ag.budget_pas_dynamique(self.tour):
-                        if ag.energie < 75.0 and self.plantes:
+                        if ag.energie < 45.0 and self.plantes:
                             # Un agent en manque d'énergie privilégie une plante proche.
                             d = min(
                                 dirs_valides,
@@ -1030,7 +1094,7 @@ class MondeDynamique2D:
                 ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (1.0 + 4.0 * depassement))
             if not ag.est_vivant():
                 agents_morts.append(ag)
-                self.logs.append(f"[T{self.tour}] Agent {ag.id + 1} mort (énergie, santé ou vieillesse)")
+                self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
             ag.trajectoire_visuelle.append(ag.pos.copy())
             if len(ag.trajectoire_visuelle) > 8:
                 ag.trajectoire_visuelle.pop(0)
@@ -1041,7 +1105,7 @@ class MondeDynamique2D:
                 if tribu:
                     tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
-        if nouvelle_donnee:
+        if nouvelle_donnee or self._decor_nomme_tour:
             entrainer_vlm(
                 self.cerveau,
                 self.optimizer,
