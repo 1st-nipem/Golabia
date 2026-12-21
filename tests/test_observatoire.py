@@ -15,6 +15,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
         plantes=[object(), object()],
         faune=SimpleNamespace(animaux=[object()]),
         dictionnaire_objets={1: {}, 2: {}},
+        dictionnaire_elements={1: {}},
         rumeurs=[{}, {}, {}],
         nb_zero_shot=7,
     )
@@ -28,6 +29,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
         "plantes": 2,
         "faune": 1,
         "objets_appris": 2,
+        "elements_nommes": 1,
         "rumeurs": 3,
         "zero_shot": 7,
         "energie_moyenne": 70.0,
@@ -43,6 +45,7 @@ def test_snapshot_observatoire_gere_un_monde_sans_agent():
         plantes=[],
         faune=SimpleNamespace(animaux=[]),
         dictionnaire_objets={},
+        dictionnaire_elements={},
         rumeurs=[],
         nb_zero_shot=0,
     )
@@ -52,3 +55,4 @@ def test_snapshot_observatoire_gere_un_monde_sans_agent():
     assert snapshot["agents"] == 0
     assert snapshot["energie_moyenne"] == 0.0
     assert snapshot["generation_max"] == 0
+    assert snapshot["elements_nommes"] == 0
