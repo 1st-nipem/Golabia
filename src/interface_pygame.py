@@ -14,6 +14,7 @@ from src.monde import (
     HOME_RADIUS,
     MODE_COULEURS_MONDE,
     MondeDynamique2D,
+    PARAMETRES_INITIAUX_DEFAUT,
     WORLD_SIZE,
 )
 from src.constantes import RAYON_TERRITOIRE_TRIBU
@@ -46,7 +47,7 @@ def _snapshot_observatoire(monde):
     agents = list(monde.agents)
     return {
         "tour": int(monde.tour),
-        "agents": len(agents),
+        "agents": monde.compter_kiklos_vivants(),
         "tribus": len(monde.tribus),
         "plantes": len(monde.plantes),
         "faune": len(monde.faune.animaux),
@@ -93,6 +94,9 @@ def run_pygame():
     scrollbar_rects = {}
     drag_scrollbar = False
     historique_observatoire = [_snapshot_observatoire(monde)]
+    parametres_edites = dict(monde.parametres_initiaux)
+    parametres_hitboxes = {}
+    parametres_apply_hitbox = {"rect": None}
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
         surface.blit(selected_font.render(str(text), True, color), (x, y))
@@ -174,6 +178,8 @@ def run_pygame():
     def draw_panel(surface, x, y, width, height):
         tribu_hitboxes.clear()
         kiklos_hitboxes.clear()
+        parametres_hitboxes.clear()
+        parametres_apply_hitbox["rect"] = None
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
         px = x + 18
         draw_text(surface, "GOLABIA", px, y + 18, TEXT, title_font)
@@ -389,7 +395,7 @@ def run_pygame():
             py += 24
             stats = [
                 ("Tour", monde.tour),
-                ("Kiklos", len(monde.agents)),
+                ("Kiklos vivants", monde.compter_kiklos_vivants()),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
                 ("Objets", len(monde.objets)),
                 ("Plantes", len(monde.plantes)),
@@ -406,7 +412,41 @@ def run_pygame():
                 value_img = small.render(str(value), True, TEXT)
                 cst.blit(value_img, (width - 22 - value_img.get_width(), py))
                 py += 24
-            py += 5
+            py += 8
+            pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
+            py += 10
+            draw_text(cst, "PARAMÈTRES INITIAUX (APPLIQUER = RESET)", px, py, MUTED, tiny)
+            py += 22
+            reglages = (
+                ("kiklos", "Kiklos initiaux", 1, 80),
+                ("plantes", "Plantes", 0, 100),
+                ("obstacles", "Obstacles", 0, 80),
+                ("herbivores", "Herbivores", 0, 80),
+                ("predateurs", "Prédateurs", 0, 40),
+                ("capacite_tribu", "Capacité tribu", 1, 30),
+            )
+            for cle, libelle, minimum, maximum in reglages:
+                draw_text(cst, libelle, px + 2, py + 4, TEXT, tiny)
+                valeur = int(parametres_edites[cle])
+                moins = pygame.Rect(width - 104, py, 22, 20)
+                plus = pygame.Rect(width - 30, py, 22, 20)
+                pygame.draw.rect(cst, (54, 66, 83), moins, border_radius=3)
+                pygame.draw.rect(cst, (54, 66, 83), plus, border_radius=3)
+                draw_text(cst, "−", moins.x + 7, moins.y + 1, TEXT, tiny)
+                draw_text(cst, "+", plus.x + 7, plus.y + 1, TEXT, tiny)
+                valeur_img = tiny.render(str(valeur), True, TEXT)
+                cst.blit(valeur_img, (width - 67 - valeur_img.get_width() // 2, py + 3))
+                parametres_hitboxes[cle] = (moins.copy(), plus.copy(), minimum, maximum)
+                py += 24
+            draw_text(cst, f"Tribu fondatrice : {parametres_edites['nom_tribu']}", px + 2, py + 3, MUTED, tiny)
+            py += 24
+            appliquer = pygame.Rect(px, py, width - 42, 26)
+            pygame.draw.rect(cst, BLUE, appliquer, border_radius=4)
+            texte_appliquer = tiny.render("APPLIQUER ET RECOMMENCER", True, TEXT)
+            cst.blit(texte_appliquer, (appliquer.centerx - texte_appliquer.get_width() // 2,
+                                       appliquer.centery - texte_appliquer.get_height() // 2))
+            parametres_apply_hitbox["local"] = appliquer.copy()
+            py += 36
             pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
             py += 10
             draw_text(cst, "KIKLOS PAR TRIBU", px, py, MUTED, small)
@@ -419,7 +459,7 @@ def run_pygame():
                     key=lambda agent: agent.id,
                 )
                 vivants = [
-                    agent for agent in membres
+                    agent for agent in monde.agents
                     if agent.est_vivant() and agent.tribu_id == tribu.id
                 ]
                 repli = tribu.id in tribus_repliees
@@ -461,6 +501,19 @@ def run_pygame():
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
         scroll = scroll_panneau[vue_panneau]
         zone_visible = pygame.Rect(x, content_top, width, ch)
+        scroll = scroll_panneau[vue_panneau]
+        for cle, (moins, plus, minimum, maximum) in list(parametres_hitboxes.items()):
+            parametres_hitboxes[cle] = (
+                pygame.Rect(x + moins.x, content_top + moins.y - scroll, moins.width, moins.height),
+                pygame.Rect(x + plus.x, content_top + plus.y - scroll, plus.width, plus.height),
+                minimum, maximum,
+            )
+        appliquer_local = parametres_apply_hitbox.pop("local", None)
+        if appliquer_local is not None:
+            parametres_apply_hitbox["rect"] = pygame.Rect(
+                x + appliquer_local.x, content_top + appliquer_local.y - scroll,
+                appliquer_local.width, appliquer_local.height,
+            )
         for row_rect, tribu_id in tribu_rows:
             rect_ecran = pygame.Rect(
                 x + row_rect.x, content_top + row_rect.y - scroll,
@@ -936,6 +989,30 @@ def run_pygame():
                         largeur_onglet = (PANEL_WIDTH - 36) // 3
                         index_onglet = min(2, (event.pos[0] - (panel_left + 18)) // largeur_onglet)
                         vue_panneau = onglets[index_onglet]
+                    elif vue_panneau == "monde" and any(
+                        moins.collidepoint(event.pos) or plus.collidepoint(event.pos)
+                        for moins, plus, _, _ in parametres_hitboxes.values()
+                    ):
+                        for cle, (moins, plus, minimum, maximum) in parametres_hitboxes.items():
+                            if moins.collidepoint(event.pos):
+                                parametres_edites[cle] = max(minimum, int(parametres_edites[cle]) - 1)
+                            elif plus.collidepoint(event.pos):
+                                parametres_edites[cle] = min(maximum, int(parametres_edites[cle]) + 1)
+                        scroll_panneau["monde"] = 0
+                    elif (vue_panneau == "monde" and parametres_apply_hitbox["rect"]
+                          and parametres_apply_hitbox["rect"].collidepoint(event.pos)):
+                        monde = MondeDynamique2D(
+                            mode_couleurs=MODE_COULEURS_MONDE,
+                            parametres=parametres_edites,
+                        )
+                        parametres_edites = dict(monde.parametres_initiaux)
+                        historique_observatoire = [_snapshot_observatoire(monde)]
+                        accumulator = 0
+                        paused = True
+                        selection = None
+                        selected_id = None
+                        tribus_repliees.clear()
+                        status_message = "Paramètres appliqués — nouveau monde initialisé"
                     elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
                         defiler(-45)
                     elif scrollbar_rects.get("down") and scrollbar_rects["down"].collidepoint(event.pos):
