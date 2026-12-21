@@ -76,14 +76,15 @@ SEUIL_CLIMAT_EXTREME = 0.30     # écart à 0.5 considéré comme extrême
 GAIN_FERTILITE_PAR_PAS = 0.05   # gain passif proportionnel à la fertilité de la zone
 
 # --- Phase 3 : flore régénérative ---
-NB_PLANTES = 48
+NB_PLANTES = 3
 ENERGIE_MAX_PLANTE = 100.0
 ENERGIE_MIN_PLANTE = 10.0
 CROISSANCE_PLANTE_BASE = 0.45
 DISTANCE_RECOLTE = 7.0
 
 # --- Phase 2 : obstacles infranchissables ---
-NB_OBSTACLES_PAR_ZONE = 2
+NB_OBSTACLES_PAR_ZONE = 2  # Valeur historique du générateur par zone
+NB_OBSTACLES_INITIAUX = 3
 OBSTACLE_TYPES = ["rocher", "eau"]
 OBSTACLE_RAYON_MIN = 4.0
 OBSTACLE_RAYON_MAX = 9.0
