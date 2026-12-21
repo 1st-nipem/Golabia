@@ -40,6 +40,26 @@ AGENT_COLORS = [(230, 55, 91), (55, 175, 112), (65, 112, 220),
 SHAPE_NAMES = {"rond": "circle", "carre": "square", "triangle": "triangle"}
 
 
+def _snapshot_observatoire(monde):
+    """Capture les indicateurs utiles à l'observatoire, sans modifier le monde."""
+    agents = list(monde.agents)
+    return {
+        "tour": int(monde.tour),
+        "agents": len(agents),
+        "tribus": len(monde.tribus),
+        "plantes": len(monde.plantes),
+        "faune": len(monde.faune.animaux),
+        "objets_appris": len(monde.dictionnaire_objets),
+        "rumeurs": len(monde.rumeurs),
+        "zero_shot": int(monde.nb_zero_shot),
+        "energie_moyenne": (
+            sum(float(agent.energie) for agent in agents) / len(agents)
+            if agents else 0.0
+        ),
+        "generation_max": max((int(agent.generation) for agent in agents), default=0),
+    }
+
+
 def run_pygame():
     pygame.init()
     pygame.display.set_caption("Golabia — Simulation")
@@ -61,6 +81,8 @@ def run_pygame():
     context_world_pos = None
     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
     status_message = "Simulation en cours"
+    vue_panneau = "monde"
+    historique_observatoire = [_snapshot_observatoire(monde)]
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
         surface.blit(selected_font.render(str(text), True, color), (x, y))
@@ -137,92 +159,163 @@ def run_pygame():
 
     def draw_panel(surface, x, y, width, height):
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
-        px = x + 22
-        py = y + 22
-        draw_text(surface, "GOLABIA", px, py, TEXT, title_font)
-        py += 42
-        draw_text(surface, "MONDE", px, py, MUTED, small)
-        py += 27
-        stats = [
-            ("Tour", monde.tour),
-            ("Agents", len(monde.agents)),
-            ("Générations", max((agent.generation for agent in monde.agents), default=0)),
-            ("Objets", len(monde.objets)),
-            ("Plantes", len(monde.plantes)),
-            ("Faune", len(monde.faune.animaux)),
-            ("Tribus", len(monde.tribus)),
-            ("Objets appris", len(monde.dictionnaire_objets)),
-            ("Rumeurs", len(monde.rumeurs)),
-            ("Découvertes Zero-Shot", monde.nb_zero_shot),
-            ("Luminosité", f"{monde.luminosite():.2f}"),
-        ]
-        for label, value in stats:
-            draw_text(surface, label, px, py, MUTED, small)
-            value_img = font.render(str(value), True, TEXT)
-            surface.blit(value_img, (x + width - 24 - value_img.get_width(), py - 3))
-            py += 29
-        py += 12
-        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
-        py += 16
-        draw_text(surface, "AGENTS", px, py, MUTED, small)
-        py += 27
-        for agent in monde.agents:
-            color = agent.couleur_lignee
-            pygame.draw.circle(surface, color, (px + 6, py + 8), 5)
-            nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
-            draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}", px + 18, py, TEXT, tiny)
-            py += 17
-            emo = agent.emotions
-            emotional_line = f"Conf. {emo.confiance:.2f}  Cur. {emo.curiosite:.2f}  Calme {emo.calme:.2f}  Soc. {emo.sociabilite:.2f}"
-            draw_text(surface, emotional_line, px + 18, py, MUTED, tiny)
-            py += 15
-            parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
-            survival_line = f"Energie {agent.energie:.0f}  Santé {agent.sante:.0f}  Âge {agent.age}/{agent.longevite}  P:{parents}"
-            draw_text(surface, survival_line, px + 18, py, MUTED, tiny)
-            py += 20
-        py += 4
-        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
-        py += 12
-        draw_text(surface, "VOCABULAIRE", px, py, MUTED, small)
-        py += 22
-        vocabulary = set()
-        categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
-        for category in categories:
-            for attribute, word in monde.lexique_emergent.get(category, {}).items():
-                vocabulary.add((str(attribute), str(word)))
-        for tribu in monde.tribus:
-            for category, entries in tribu.lexique_partage.items():
-                for attribute, word in entries.items():
-                    vocabulary.add((str(attribute), str(word)))
-        objects_by_id = {obj["id"]: obj for obj in monde.objets}
-        for obj_id, learned in monde.dictionnaire_objets.items():
-            obj = objects_by_id.get(obj_id)
-            if obj:
-                for attribute, word in zip(obj["attributs"], learned["mots"]):
-                    vocabulary.add((str(attribute), str(word)))
-        if vocabulary:
-            for attribute, word in sorted(vocabulary, key=lambda pair: (pair[0], pair[1])):
-                draw_text(surface, f"{attribute} = {word}", px, py, TEXT, tiny)
-                py += 16
-                if py > height - 105:
-                    break
+        px = x + 18
+        draw_text(surface, "GOLABIA", px, y + 18, TEXT, title_font)
+
+        # Navigation entre les informations instantanées et l'observatoire.
+        tab_y = y + 58
+        tab_width = (width - 36) // 2
+        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"))):
+            tab = pygame.Rect(px + index * tab_width, tab_y, tab_width - 4, 30)
+            active = vue_panneau == key
+            pygame.draw.rect(surface, BLUE if active else (43, 51, 65), tab, border_radius=5)
+            label_img = small.render(label, True, TEXT if active else MUTED)
+            surface.blit(label_img, (tab.centerx - label_img.get_width() // 2,
+                                     tab.centery - label_img.get_height() // 2))
+
+        content_top = tab_y + 44
+        old_clip = surface.get_clip()
+        surface.set_clip(pygame.Rect(x, content_top, width, max(0, height - content_top)))
+        if vue_panneau == "observatoire":
+            draw_text(surface, "ÉVOLUTION EN DIRECT", px, content_top, MUTED, small)
+            latest = historique_observatoire[-1] if historique_observatoire else _snapshot_observatoire(monde)
+            py = content_top + 26
+            stats = [
+                ("Population", latest["agents"]),
+                ("Tribus", latest["tribus"]),
+                ("Plantes", latest["plantes"]),
+                ("Faune", latest["faune"]),
+                ("Objets appris", latest["objets_appris"]),
+                ("Rumeurs actives", latest["rumeurs"]),
+                ("Découvertes Zero-Shot", latest["zero_shot"]),
+                ("Génération max.", latest["generation_max"]),
+                ("Énergie moyenne", f'{latest["energie_moyenne"]:.1f}'),
+            ]
+            for index, (label, value) in enumerate(stats):
+                col = index % 2
+                row = index // 2
+                cell_x = px + col * ((width - 40) // 2)
+                cell_y = py + row * 43
+                pygame.draw.rect(surface, (39, 47, 60),
+                                 (cell_x, cell_y, (width - 44) // 2, 36), border_radius=4)
+                draw_text(surface, label, cell_x + 7, cell_y + 4, MUTED, tiny)
+                value_img = small.render(str(value), True, TEXT)
+                surface.blit(value_img, (cell_x + 7, cell_y + 18))
+
+            graph_y = py + 3 * 43 + 10
+            draw_text(surface, "TENDANCES : POPULATION ET APPRENTISSAGE", px, graph_y, MUTED, small)
+
+            def draw_series_chart(chart_rect, key, color, label):
+                pygame.draw.rect(surface, (35, 42, 54), chart_rect, border_radius=4)
+                pygame.draw.line(surface, (75, 85, 101),
+                                 (chart_rect.left + 8, chart_rect.bottom - 17),
+                                 (chart_rect.right - 8, chart_rect.bottom - 17), 1)
+                values = [point[key] for point in historique_observatoire]
+                if len(values) >= 2:
+                    maximum = max(1.0, float(max(values)))
+                    points = []
+                    for index, value in enumerate(values):
+                        px_graph = chart_rect.left + 8 + index * (chart_rect.width - 16) / (len(values) - 1)
+                        py_graph = chart_rect.bottom - 17 - (float(value) / maximum) * (chart_rect.height - 30)
+                        points.append((int(px_graph), int(py_graph)))
+                    if len(points) > 1:
+                        pygame.draw.lines(surface, color, False, points, 2)
+                draw_text(surface, f"{label} : {values[-1] if values else 0}",
+                          chart_rect.left + 8, chart_rect.top + 5, TEXT, tiny)
+
+            chart_height = 76
+            draw_series_chart(
+                pygame.Rect(px, graph_y + 22, width - 36, chart_height),
+                "agents", GREEN, "Agents"
+            )
+            draw_series_chart(
+                pygame.Rect(px, graph_y + 106, width - 36, chart_height),
+                "tribus", BLUE, "Tribus"
+            )
+            draw_series_chart(
+                pygame.Rect(px, graph_y + 190, width - 36, chart_height),
+                "objets_appris", ORANGE, "Objets appris"
+            )
+            events_y = graph_y + 278
+            pygame.draw.line(surface, (65, 74, 88), (px, events_y), (x + width - 18, events_y), 1)
+            draw_text(surface, "ÉVÉNEMENTS RÉCENTS", px, events_y + 10, MUTED, small)
+            for index, log in enumerate(reversed(monde.logs[-8:])):
+                event_text = str(log)
+                if len(event_text) > 43:
+                    event_text = event_text[:40] + "..."
+                draw_text(surface, event_text, px, events_y + 34 + index * 19, TEXT, tiny)
         else:
-            draw_text(surface, "Aucun mot appris pour le moment.", px, py, MUTED, tiny)
-            py += 16
-        py += 5
-        pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 22, py), 1)
-        py += 10
-        draw_text(surface, "APPRENTISSAGES RECENTS", px, py, MUTED, small)
-        py += 21
-        logs = monde.logs[-3:]
-        if not logs:
-            draw_text(surface, "Aucun apprentissage pour le moment.", px, py, MUTED, tiny)
-        for log in reversed(logs):
-            wrapped = log if len(log) <= 39 else log[:36] + "..."
-            draw_text(surface, wrapped, px, py, TEXT, tiny)
-            py += 16
-            if py > height - 18:
-                break
+            py = content_top
+            draw_text(surface, "MONDE", px, py, MUTED, small)
+            py += 24
+            stats = [
+                ("Tour", monde.tour),
+                ("Agents", len(monde.agents)),
+                ("Générations", max((agent.generation for agent in monde.agents), default=0)),
+                ("Objets", len(monde.objets)),
+                ("Plantes", len(monde.plantes)),
+                ("Faune", len(monde.faune.animaux)),
+                ("Tribus", len(monde.tribus)),
+                ("Objets appris", len(monde.dictionnaire_objets)),
+                ("Rumeurs", len(monde.rumeurs)),
+                ("Découvertes Zero-Shot", monde.nb_zero_shot),
+                ("Luminosité", f"{monde.luminosite():.2f}"),
+            ]
+            for label, value in stats:
+                draw_text(surface, label, px, py, MUTED, small)
+                value_img = small.render(str(value), True, TEXT)
+                surface.blit(value_img, (x + width - 22 - value_img.get_width(), py))
+                py += 24
+            py += 5
+            pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 18, py), 1)
+            py += 10
+            draw_text(surface, "AGENTS", px, py, MUTED, small)
+            py += 22
+            for agent in monde.agents:
+                if py + 48 > height:
+                    break
+                color = agent.couleur_lignee
+                pygame.draw.circle(surface, color, (px + 5, py + 6), 4)
+                nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
+                draw_text(surface, f"Agent {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}",
+                          px + 14, py, TEXT, tiny)
+                py += 15
+                emo = agent.emotions
+                emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
+                draw_text(surface, emotional_line, px + 14, py, MUTED, tiny)
+                py += 15
+                parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
+                draw_text(surface, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
+                          px + 14, py, MUTED, tiny)
+                py += 19
+            if py + 35 < height:
+                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 18, py), 1)
+                py += 9
+                draw_text(surface, "VOCABULAIRE", px, py, MUTED, small)
+                py += 20
+                vocabulary = set()
+                categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+                for category in categories:
+                    for attribute, word in monde.lexique_emergent.get(category, {}).items():
+                        vocabulary.add((str(attribute), str(word)))
+                for tribu in monde.tribus:
+                    for category, entries in tribu.lexique_partage.items():
+                        for attribute, word in entries.items():
+                            vocabulary.add((str(attribute), str(word)))
+                objects_by_id = {obj["id"]: obj for obj in monde.objets}
+                for obj_id, learned in monde.dictionnaire_objets.items():
+                    obj = objects_by_id.get(obj_id)
+                    if obj:
+                        for attribute, word in zip(obj["attributs"], learned["mots"]):
+                            vocabulary.add((str(attribute), str(word)))
+                for attribute, word in sorted(vocabulary, key=lambda pair: (pair[0], pair[1])):
+                    if py + 16 > height:
+                        break
+                    draw_text(surface, f"{attribute} = {word}", px, py, TEXT, tiny)
+                    py += 16
+                if not vocabulary:
+                    draw_text(surface, "Aucun mot appris.", px, py, MUTED, tiny)
+        surface.set_clip(old_clip)
 
     def draw():
         width, height = screen.get_size()
@@ -365,7 +458,10 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
-                    if rects["play"].collidepoint(event.pos):
+                    if (width - PANEL_WIDTH + 18 <= event.pos[0] < width - 18
+                            and 58 <= event.pos[1] < 88):
+                        vue_panneau = "monde" if event.pos[0] < width - PANEL_WIDTH + 18 + (PANEL_WIDTH - 36) // 2 else "observatoire"
+                    elif rects["play"].collidepoint(event.pos):
                         paused = False
                         status_message = "Simulation en cours"
                     elif rects["pause"].collidepoint(event.pos):
@@ -373,6 +469,7 @@ def run_pygame():
                         status_message = "Simulation en pause"
                     elif rects["reset"].collidepoint(event.pos):
                         monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+                        historique_observatoire = [_snapshot_observatoire(monde)]
                         accumulator = 0
                         paused = False
                         selected_id = None
@@ -399,6 +496,9 @@ def run_pygame():
             accumulator += int(dt * speed)
             while accumulator >= STEP_INTERVAL_MS:
                 monde.step()
+                historique_observatoire.append(_snapshot_observatoire(monde))
+                if len(historique_observatoire) > 180:
+                    del historique_observatoire[:-180]
                 accumulator -= STEP_INTERVAL_MS
         draw()
 
