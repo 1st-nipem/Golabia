@@ -439,7 +439,10 @@ def run_pygame():
                 cst.blit(valeur_img, (width - 67 - valeur_img.get_width() // 2, py + 3))
                 parametres_hitboxes[cle] = (moins.copy(), plus.copy(), minimum, maximum)
                 py += 24
-            nom_label = "Nom de la tribu (cliquez puis tapez)" if not nom_tribu_en_edition else "Nom (Entrée pour valider)"
+            nom_label = (
+                "Nom de la tribu (cliquez puis tapez)"
+                if not nom_tribu_en_edition else "Nom (Entrée pour valider)"
+            )
             draw_text(cst, nom_label, px + 2, py, MUTED, tiny)
             nom_rect = pygame.Rect(px, py + 13, width - 42, 20)
             pygame.draw.rect(cst, (39, 47, 60), nom_rect, border_radius=3)
@@ -508,7 +511,6 @@ def run_pygame():
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
         scroll = scroll_panneau[vue_panneau]
         zone_visible = pygame.Rect(x, content_top, width, ch)
-        scroll = scroll_panneau[vue_panneau]
         for cle, (moins, plus, minimum, maximum) in list(parametres_hitboxes.items()):
             parametres_hitboxes[cle] = (
                 pygame.Rect(x + moins.x, content_top + moins.y - scroll, moins.width, moins.height),
