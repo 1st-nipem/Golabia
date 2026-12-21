@@ -29,6 +29,35 @@ def test_herbivore_grazes_and_recovers_energy():
     assert plant.energie == 42.0
 
 
+def test_herbivore_seeks_a_distant_plant_instead_of_wandering():
+    world = MondeDynamique2D()
+    world.agents = []
+    world.obstacles = []
+    plant = world.plantes[0]
+    plant.pos = np.asarray([130.0, 130.0], dtype=np.float32)
+    world.plantes = [plant]
+    herbivore = AnimalFaune("seeker", [10.0, 10.0], "herbivore", False)
+    before = float(np.linalg.norm(plant.pos - herbivore.pos))
+
+    herbivore._manger_plante_proche(world)
+
+    assert float(np.linalg.norm(plant.pos - herbivore.pos)) < before
+
+
+def test_carnivore_never_grazes_plants():
+    world = MondeDynamique2D()
+    world.agents = []
+    plant = world.plantes[0]
+    plant_energy = plant.energie
+    predator = AnimalFaune("predator", plant.pos.copy(), "canide", True)
+    predator.energie = 30.0
+    world.faune.animaux = [predator]
+
+    predator.mettre_a_jour(world)
+
+    assert plant.energie == plant_energy
+
+
 def test_carnivore_hunts_herbivore_and_recovers_energy():
     world = MondeDynamique2D()
     world.faune = Faune(world, nb_herbivores=0, nb_predateurs=0)
@@ -141,6 +170,8 @@ def test_world_step_updates_fauna_and_tribal_recognition():
     world = MondeDynamique2D()
     world.agents = []
     world.obstacles = []
+    world.plantes = [world.plantes[0]]
+    world.plantes[0].pos = np.asarray([130.0, 130.0], dtype=np.float32)
     animal = AnimalFaune("test-herbivore", [10.0, 10.0], "herbivore", False)
     world.faune.animaux = [animal]
     before = animal.pos.copy()
