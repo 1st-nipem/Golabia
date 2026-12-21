@@ -84,6 +84,8 @@ def run_pygame():
     status_message = "Simulation en cours"
     vue_panneau = "monde"
     selection = None
+    tribus_repliees = set()
+    tribu_hitboxes = []
     scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
@@ -96,11 +98,10 @@ def run_pygame():
     def button_rects(width, height):
         y = height - BOTTOM_HEIGHT + 20
         return {
-            "play": pygame.Rect(24, y, 112, 44),
-            "pause": pygame.Rect(148, y, 112, 44),
-            "reset": pygame.Rect(272, y, 112, 44),
-            "slower": pygame.Rect(430, y, 44, 44),
-            "faster": pygame.Rect(482, y, 44, 44),
+            "play_pause": pygame.Rect(24, y, 112, 44),
+            "reset": pygame.Rect(148, y, 112, 44),
+            "slower": pygame.Rect(292, y, 44, 44),
+            "faster": pygame.Rect(344, y, 44, 44),
         }
 
     def defiler(delta):
@@ -169,6 +170,7 @@ def run_pygame():
         surface.blit(label_img, (x - label_img.get_width() // 2, y + radius + 3))
 
     def draw_panel(surface, x, y, width, height):
+        tribu_hitboxes.clear()
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
         px = x + 18
         draw_text(surface, "GOLABIA", px, y + 18, TEXT, title_font)
@@ -189,6 +191,7 @@ def run_pygame():
         cst = pygame.Surface((width, 6000), pygame.SRCALPHA)
         px = 18  # coordonnées horizontales relatives au panneau
         py = 0
+        tribu_rows = []
 
         def stat_cell(cell_x, cell_y, cell_w, label, value):
             pygame.draw.rect(cst, (39, 47, 60), (cell_x, cell_y, cell_w, 36), border_radius=4)
@@ -277,6 +280,72 @@ def run_pygame():
                     value_img = small.render(str(value), True, TEXT)
                     cst.blit(value_img, (px + 130, py))
                     py += 20
+                if selection and selection[0] == "kiklos":
+                    registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
+                    agent_cible = registre.get(selection[1])
+                    if agent_cible:
+                        py += 10
+                        pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
+                        py += 9
+                        draw_text(cst, "GÉNÉALOGIE", px, py, MUTED, small)
+                        py += 22
+                        parents = [registre[pid] for pid in agent_cible.parents if pid in registre]
+                        grands_parents = []
+                        for parent in parents:
+                            for grand_id in parent.parents:
+                                grand = registre.get(grand_id)
+                                if grand and grand.id not in {a.id for a in grands_parents}:
+                                    grands_parents.append(grand)
+                        enfants = sorted(
+                            (a for a in registre.values() if agent_cible.id in a.parents),
+                            key=lambda a: a.id,
+                        )
+                        niveaux = [
+                            ("Aïeux", sorted(grands_parents, key=lambda a: a.id)[:4]),
+                            ("Parents", sorted(parents, key=lambda a: a.id)[:4]),
+                            ("Kiklos", [agent_cible]),
+                            ("Enfants", enfants[:4]),
+                        ]
+                        graph_left = px + 54
+                        graph_right = width - 22
+                        graph_width = max(1, graph_right - graph_left)
+                        positions = {}
+                        for niveau, (titre, personnes) in enumerate(niveaux):
+                            cy = py + niveau * 43 + 12
+                            draw_text(cst, titre, px, cy - 5, MUTED, tiny)
+                            if not personnes:
+                                draw_text(cst, "—", graph_left + 4, cy - 5, MUTED, tiny)
+                                continue
+                            for index, personne in enumerate(personnes):
+                                cx = graph_left + (index + 0.5) * graph_width / len(personnes)
+                                rect = pygame.Rect(int(cx - 25), int(cy - 12), 50, 24)
+                                positions[personne.id] = (int(cx), cy, rect)
+                        # Liens parent-enfant tracés derrière les nœuds.
+                        for _, personnes in niveaux[1:]:
+                            for personne in personnes:
+                                if personne.id not in positions:
+                                    continue
+                                child_x, child_y, _ = positions[personne.id]
+                                for parent_id in personne.parents:
+                                    if parent_id in positions:
+                                        parent_x, parent_y, _ = positions[parent_id]
+                                        pygame.draw.line(cst, (105, 119, 139),
+                                                         (parent_x, parent_y + 12),
+                                                         (child_x, child_y - 12), 1)
+                        for _, personnes in niveaux:
+                            for personne in personnes:
+                                if personne.id not in positions:
+                                    continue
+                                cx, cy, rect = positions[personne.id]
+                                est_cible = personne.id == agent_cible.id
+                                couleur = BLUE if est_cible else (48, 58, 72)
+                                pygame.draw.rect(cst, couleur, rect, border_radius=5)
+                                pygame.draw.rect(cst, (105, 119, 139), rect, 1, border_radius=5)
+                                libelle = f"K{personne.id + 1} G{personne.generation}"
+                                image_noeud = tiny.render(libelle, True, TEXT)
+                                cst.blit(image_noeud, (rect.centerx - image_noeud.get_width() // 2,
+                                                       rect.centery - image_noeud.get_height() // 2))
+                        py += 4 * 43 + 12
         elif vue_panneau == "vocabulaire":
             draw_text(cst, "VOCABULAIRE ÉMERGENT", px, py, MUTED, small)
             py += 24
@@ -336,29 +405,59 @@ def run_pygame():
             py += 5
             pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
             py += 10
-            draw_text(cst, "KIKLOS", px, py, MUTED, small)
+            draw_text(cst, "KIKLOS PAR TRIBU", px, py, MUTED, small)
             py += 22
-            for agent in monde.agents:
-                color = agent.couleur_lignee
-                pygame.draw.circle(cst, color, (px + 5, py + 6), 4)
-                nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
-                draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {nom_tribu} · {agent.mode}",
-                          px + 14, py, TEXT, tiny)
-                py += 15
-                emo = agent.emotions
-                emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
-                draw_text(cst, emotional_line, px + 14, py, MUTED, tiny)
-                py += 15
-                parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
-                draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
-                          px + 14, py, MUTED, tiny)
-                py += 19
+            registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
+            for tribu in monde.tribus:
+                membres = sorted(
+                    (agent for agent in registre.values() if agent.tribu_id == tribu.id),
+                    key=lambda agent: agent.id,
+                )
+                vivants = [agent for agent in membres if agent.est_vivant()]
+                repli = tribu.id in tribus_repliees
+                row_rect = pygame.Rect(px, py, width - 42, 22)
+                tribu_rows.append((row_rect, tribu.id))
+                pygame.draw.rect(cst, (39, 47, 60), row_rect, border_radius=4)
+                draw_text(cst, "▸" if repli else "▾", px + 4, py + 3, TEXT, tiny)
+                pygame.draw.circle(cst, tribu.couleur, (px + 24, py + 11), 5)
+                draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
+                compte = f"{len(vivants)} vivants / {len(membres)} total"
+                compte_img = tiny.render(compte, True, MUTED)
+                cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
+                py += 27
+                if repli:
+                    continue
+                for agent in membres:
+                    vivant = agent.est_vivant()
+                    color = agent.couleur_lignee if vivant else MUTED
+                    pygame.draw.circle(cst, color, (px + 7, py + 6), 4)
+                    etat = agent.mode if vivant else "MORT"
+                    draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {etat}",
+                              px + 17, py, TEXT if vivant else MUTED, tiny)
+                    py += 15
+                    emo = agent.emotions
+                    emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
+                    draw_text(cst, emotional_line, px + 17, py, MUTED, tiny)
+                    py += 15
+                    parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
+                    draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
+                              px + 17, py, MUTED, tiny)
+                    py += 19
+                py += 5
 
         # Barre de défilement verticale du panneau.
         contenu_hauteur[vue_panneau] = max(contenu_hauteur.get(vue_panneau, 0), min(py + 24, 5990))
         max_scroll = max(0, contenu_hauteur[vue_panneau] - ch)
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
         scroll = scroll_panneau[vue_panneau]
+        zone_visible = pygame.Rect(x, content_top, width, ch)
+        for row_rect, tribu_id in tribu_rows:
+            rect_ecran = pygame.Rect(
+                x + row_rect.x, content_top + row_rect.y - scroll,
+                row_rect.width, row_rect.height,
+            ).clip(zone_visible)
+            if rect_ecran.width > 0 and rect_ecran.height > 0:
+                tribu_hitboxes.append((rect_ecran, tribu_id))
         old_clip = surface.get_clip()
         surface.set_clip(pygame.Rect(x, content_top, width, ch))
         if ch > 0:
@@ -414,7 +513,8 @@ def run_pygame():
                 rows.append(("Rumeur", " ".join(rumeur["mots"])))
             return rows
         if type_e == "kiklos":
-            agent = next((a for a in monde.agents if a.id == ident), None)
+            registre = getattr(monde, "registre_agents", {a.id: a for a in monde.agents})
+            agent = registre.get(ident)
             if not agent:
                 return []
             nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
@@ -634,22 +734,22 @@ def run_pygame():
         pygame.draw.rect(screen, (17, 21, 29), (0, height - BOTTOM_HEIGHT, width, BOTTOM_HEIGHT))
         rects = button_rects(width, height)
         controls = [
-            ("play", "Play", GREEN if paused else (48, 112, 83)),
-            ("pause", "Pause", ORANGE if not paused else (112, 88, 48)),
-            ("reset", "Reset", RED),
+            ("play_pause", "Play" if paused else "Pause", GREEN if paused else ORANGE),
+            ("reset", "Reset", RED if paused else (75, 81, 91)),
         ]
         for key, label, color in controls:
             r = rects[key]
             pygame.draw.rect(screen, color, r, border_radius=7)
-            screen.blit(button_font.render(label, True, (255, 255, 255)),
+            text_color = (255, 255, 255) if key != "reset" or paused else (155, 160, 168)
+            screen.blit(button_font.render(label, True, text_color),
                         (r.centerx - button_font.size(label)[0] // 2, r.centery - 10))
         for key, label in (("slower", "−"), ("faster", "+")):
             r = rects[key]
             pygame.draw.rect(screen, BLUE, r, border_radius=7)
             screen.blit(title_font.render(label, True, (255, 255, 255)),
                         (r.centerx - 7, r.centery - 14))
-        draw_text(screen, f"Vitesse : {speed:g}x", 545, height - BOTTOM_HEIGHT + 31, TEXT, small)
-        draw_text(screen, status_message, 690, height - BOTTOM_HEIGHT + 31, MUTED, small)
+        draw_text(screen, f"Vitesse : {speed:g}x", 402, height - BOTTOM_HEIGHT + 31, TEXT, small)
+        draw_text(screen, status_message, 545, height - BOTTOM_HEIGHT + 31, MUTED, small)
 
         if context_menu:
             mx, my = context_menu.topleft
@@ -725,22 +825,26 @@ def run_pygame():
                         defiler(45)
                     elif scrollbar_rects.get("thumb") and scrollbar_rects["thumb"].collidepoint(event.pos):
                         drag_scrollbar = True
-                    elif rects["play"].collidepoint(event.pos):
-                        paused = False
-                        status_message = "Simulation en cours"
-                    elif rects["pause"].collidepoint(event.pos):
-                        paused = True
-                        status_message = "Simulation en pause"
+                    elif any(rect.collidepoint(event.pos) for rect, _ in tribu_hitboxes):
+                        tribu_id = next(tid for rect, tid in tribu_hitboxes if rect.collidepoint(event.pos))
+                        if tribu_id in tribus_repliees:
+                            tribus_repliees.remove(tribu_id)
+                        else:
+                            tribus_repliees.add(tribu_id)
+                    elif rects["play_pause"].collidepoint(event.pos):
+                        paused = not paused
+                        status_message = "Simulation en pause" if paused else "Simulation en cours"
                     elif rects["reset"].collidepoint(event.pos):
-                        monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
-                        historique_observatoire = [_snapshot_observatoire(monde)]
-                        accumulator = 0
-                        paused = False
-                        selected_id = None
-                        selection = None
-                        scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
-                        context_menu = None
-                        status_message = "Simulation réinitialisée — tour 0"
+                        if paused:
+                            monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+                            historique_observatoire = [_snapshot_observatoire(monde)]
+                            accumulator = 0
+                            selected_id = None
+                            selection = None
+                            tribus_repliees.clear()
+                            scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
+                            context_menu = None
+                            status_message = "Simulation réinitialisée — tour 0 (en pause)"
                     elif rects["slower"].collidepoint(event.pos):
                         speed = max(0.25, speed / 2)
                     elif rects["faster"].collidepoint(event.pos):
