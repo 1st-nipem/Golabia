@@ -69,20 +69,24 @@ class AnimalFaune:
         )
 
     def _manger_plante_proche(self, monde):
-        plantes = sorted(
-            monde.plantes,
-            key=lambda plante: float(np.linalg.norm(plante.pos - self.pos)),
-        )
-        if not plantes:
+        """Un herbivore cherche activement la plante la plus proche et ne prélève qu'une ration."""
+        if not monde.plantes or self.energie >= 98.0:
             return False
-        plante = plantes[0]
+        plante = min(
+            monde.plantes,
+            key=lambda p: float(np.linalg.norm(p.pos - self.pos)),
+        )
         distance = float(np.linalg.norm(plante.pos - self.pos))
-        if distance <= self.rayon + 2.0:
-            gain = min(self.valeur_nutritive, float(plante.recolter()))
-            self.energie = min(100.0, self.energie + gain)
-            return gain > 0.0
-        if distance <= 24.0:
-            self._deplacer_vers(plante.pos, monde)
+        if distance <= self.rayon + 2.5:
+            gain = float(plante.recolter(self.valeur_nutritive))
+            if gain > 0.0:
+                self.energie = min(100.0, self.energie + gain)
+                monde.logs.append(f"[T{monde.tour}] {self.espece} broute {plante.id} (+{gain:.1f})")
+                return True
+        # La recherche ne dépend plus d'une distance arbitraire : l'herbivore
+        # se dirige vers la plante même si elle se trouve à l'autre bout du monde.
+        if distance > self.rayon + 2.5:
+            self._deplacer_vers(plante.pos, monde, vitesse=self.vitesse * 1.5)
             return True
         return False
 
@@ -140,12 +144,12 @@ class AnimalFaune:
                 self._attaquer_herbivore(proie, monde)
                 return
 
-            # Les Kiklos restent des proies opportunistes, mais la chasse
-            # est plus risquée contre leurs défenses génétiques.
+            # En l'absence de proie animale, le carnivore peut chasser un Kiklos.
+            # Il commence à poursuivre avant l'épuisement, puis attaque au contact.
             vivants = [agent for agent in monde.agents if agent.est_vivant()]
             cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
-            if (self.energie < SEUIL_FAMINE_PREDATION and cible is not None
-                    and float(np.linalg.norm(cible.pos - self.pos)) < 34.0):
+            if (cible is not None and self.energie < 85.0
+                    and float(np.linalg.norm(cible.pos - self.pos)) < 60.0):
                 self.cible_id = str(cible.id)
                 self._attaquer_agent(cible, monde)
                 return
@@ -232,6 +236,5 @@ class Faune:
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
         ]
-        if (monde.tour % 120 == 0 and len(self.herbivores) < NB_HERBIVORES
-                and len(self.predateurs) <= NB_PREDATEURS_FAUNE):
-            self._ajouter(monde, "herbivore", False, self.prochain_id)
+        # Pas de réapparition automatique : les animaux doivent naître, être
+        # introduits par l'utilisateur ou être réellement reproduits.
