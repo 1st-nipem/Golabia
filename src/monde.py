@@ -220,7 +220,11 @@ class MondeDynamique2D:
         if len(eligibles) >= 2:
             paires_intertribales = [
                 (a, b) for index, a in enumerate(eligibles)
-                for b in eligibles[index + 1:] if a.tribu_id != b.tribu_id
+                for b in eligibles[index + 1:]
+                if a.tribu_id != b.tribu_id
+                and float(np.linalg.norm(a.home_pos - b.home_pos)) <= DISTANCE_RENCONTRE_INTERTRIBALE
+                and (a.genome.get("sociabilite") + b.genome.get("sociabilite")) / 2.0
+                    >= SEUIL_SOCIABILITE_METISSAGE
             ]
             if paires_intertribales:
                 parent_a, parent_b = max(
