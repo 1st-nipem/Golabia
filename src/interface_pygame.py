@@ -417,7 +417,10 @@ def run_pygame():
                     (registre[agent_id] for agent_id in membres_historiques if agent_id in registre),
                     key=lambda agent: agent.id,
                 )
-                vivants = [agent for agent in membres if agent.est_vivant()]
+                vivants = [
+                    agent for agent in membres
+                    if agent.est_vivant() and agent.tribu_id == tribu.id
+                ]
                 repli = tribu.id in tribus_repliees
                 row_rect = pygame.Rect(px, py, width - 42, 22)
                 tribu_rows.append((row_rect, tribu.id))
