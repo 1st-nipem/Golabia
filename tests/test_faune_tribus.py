@@ -196,6 +196,7 @@ def test_explorer_can_found_a_distinct_tribal_home():
 
     assert len(world.tribus) == 2
     founded = next(tribe for tribe in world.tribus if tribe.id == agent.tribu_id)
+    assert np.linalg.norm(founded.home - origin.home) >= 95.0
     assert founded.id != origin.id
     assert np.allclose(founded.home, agent.pos)
     assert agent.id in founded.membres
