@@ -177,14 +177,13 @@ class MondeDynamique2D:
         self.tribus = []
         for tribu_id, couleur in (
             (0, (218, 164, 75)),
-            (1, (105, 145, 205)),
         ):
-            membres = [agent for agent in self.agents if agent.id % 2 == tribu_id]
-            if tribu_id == 0:
-                # La première tribu commence avec une morphologie circulaire.
-                for agent in membres:
-                    agent.genome.set("nb_sommets", 1.0)
-                    agent.genome.set("courbure", 1.0)
+            # Tous les Kiklos initiaux forment une seule tribu.
+            membres = list(self.agents)
+            # La tribu fondatrice commence avec une morphologie circulaire.
+            for agent in membres:
+                agent.genome.set("nb_sommets", 1.0)
+                agent.genome.set("courbure", 1.0)
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
             self.tribus.append(Tribu(tribu_id, couleur=couleur, signature=signature))
