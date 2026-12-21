@@ -14,7 +14,6 @@ from src.monde import (
     HOME_RADIUS,
     MODE_COULEURS_MONDE,
     MondeDynamique2D,
-    PARAMETRES_INITIAUX_DEFAUT,
     WORLD_SIZE,
 )
 from src.constantes import RAYON_TERRITOIRE_TRIBU
