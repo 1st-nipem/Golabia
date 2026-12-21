@@ -84,8 +84,8 @@ def run_pygame():
     status_message = "Simulation en cours"
     vue_panneau = "monde"
     selection = None
-    scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0}
-    contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0}
+    scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
+    contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
     drag_scrollbar = False
     historique_observatoire = [_snapshot_observatoire(monde)]
@@ -175,8 +175,8 @@ def run_pygame():
 
         # Navigation : informations instantanées, observatoire et fiche INFOS.
         tab_y = y + 58
-        tab_width = (width - 36) // 3
-        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"), ("infos", "INFOS"))):
+        tab_width = (width - 36) // 4
+        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"), ("infos", "INFOS"), ("vocabulaire", "VOCABULAIRE"))):
             tab = pygame.Rect(px + index * tab_width, tab_y, tab_width - 4, 30)
             active = vue_panneau == key
             pygame.draw.rect(surface, BLUE if active else (43, 51, 65), tab, border_radius=5)
@@ -277,6 +277,40 @@ def run_pygame():
                     value_img = small.render(str(value), True, TEXT)
                     cst.blit(value_img, (px + 130, py))
                     py += 20
+        elif vue_panneau == "vocabulaire":
+            draw_text(cst, "VOCABULAIRE ÉMERGENT", px, py, MUTED, small)
+            py += 24
+            categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+            draw_text(cst, "LEXIQUE GLOBAL", px, py, MUTED, tiny)
+            py += 18
+            mots_globaux = []
+            for category in categories:
+                for attribute, word in monde.lexique_emergent.get(category, {}).items():
+                    mots_globaux.append((str(attribute), str(word)))
+            if mots_globaux:
+                for attribute, word in sorted(mots_globaux):
+                    draw_text(cst, f"{attribute} = {word}", px + 8, py, TEXT, tiny)
+                    py += 16
+            else:
+                draw_text(cst, "Aucun mot global.", px + 8, py, MUTED, tiny)
+                py += 16
+            py += 8
+            for tribu in monde.tribus:
+                pygame.draw.circle(cst, tribu.couleur, (px + 5, py + 5), 4)
+                draw_text(cst, f"{tribu.nom} (G{tribu.generation})", px + 14, py, TEXT, tiny)
+                py += 18
+                mots_tribu = []
+                for category, entries in tribu.lexique_partage.items():
+                    for attribute, word in entries.items():
+                        mots_tribu.append((str(category), str(attribute), str(word)))
+                if mots_tribu:
+                    for category, attribute, word in sorted(mots_tribu):
+                        draw_text(cst, f"{category} · {attribute} = {word}", px + 8, py, MUTED, tiny)
+                        py += 16
+                else:
+                    draw_text(cst, "Lexique vide.", px + 8, py, MUTED, tiny)
+                    py += 16
+                py += 6
         else:
             draw_text(cst, "MONDE", px, py, MUTED, small)
             py += 24
@@ -319,31 +353,6 @@ def run_pygame():
                 draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
                           px + 14, py, MUTED, tiny)
                 py += 19
-            if py + 35 < 5990:
-                pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
-                py += 9
-                draw_text(cst, "VOCABULAIRE", px, py, MUTED, small)
-                py += 20
-                vocabulary = set()
-                categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
-                for category in categories:
-                    for attribute, word in monde.lexique_emergent.get(category, {}).items():
-                        vocabulary.add((str(attribute), str(word)))
-                for tribu in monde.tribus:
-                    for category, entries in tribu.lexique_partage.items():
-                        for attribute, word in entries.items():
-                            vocabulary.add((str(attribute), str(word)))
-                objects_by_id = {obj["id"]: obj for obj in monde.objets}
-                for obj_id, learned in monde.dictionnaire_objets.items():
-                    obj = objects_by_id.get(obj_id)
-                    if obj:
-                        for attribute, word in zip(obj["attributs"], learned["mots"]):
-                            vocabulary.add((str(attribute), str(word)))
-                for attribute, word in sorted(vocabulary, key=lambda pair: (pair[0], pair[1])):
-                    draw_text(cst, f"{attribute} = {word}", px, py, TEXT, tiny)
-                    py += 16
-                if not vocabulary:
-                    draw_text(cst, "Aucun mot appris.", px, py, MUTED, tiny)
 
         # Barre de défilement verticale du panneau.
         contenu_hauteur[vue_panneau] = max(contenu_hauteur.get(vue_panneau, 0), min(py + 24, 5990))
@@ -419,6 +428,29 @@ def run_pygame():
                 ("Parents", parents),
                 ("Confiance", f"{emo.confiance:.2f}"), ("Curiosité", f"{emo.curiosite:.2f}"),
                 ("Calme", f"{emo.calme:.2f}"), ("Sociabilité", f"{emo.sociabilite:.2f}"),
+                ("", ""),
+                ("CARACTÉRISTIQUES (GÉNOME)", ""),
+                ("Taille", f"{agent.genome.get('taille'):.2f}"),
+                ("Forme", f"{agent.genome.nombre_sommets} sommets, courbure {agent.genome.courbure_signee:+.2f}"),
+                ("Couleur de peau", f"teinte {agent.genome.get('couleur_peau'):.2f}"),
+                ("Force", f"{agent.genome.get('force'):.2f}"),
+                ("Défense", f"{agent.genome.get('defense'):.2f}"),
+                ("Vitesse max", f"{agent.genome.get('vitesse_max'):.2f}"),
+                ("Métabolisme", f"{agent.genome.get('metabolisme'):.2f}"),
+                ("Longévité", f"{agent.genome.get('longevite'):.2f}"),
+                ("Vision jour", f"{agent.genome.get('vision_jour'):.2f}"),
+                ("Vision nuit", f"{agent.genome.get('vision_nuit'):.2f}"),
+                ("Perception", f"{agent.genome.get('perception_radius'):.2f}"),
+                ("Tolérance température", f"{agent.genome.get('tolerance_temperature'):.2f}"),
+                ("Tolérance humidité", f"{agent.genome.get('tolerance_humidite'):.2f}"),
+                ("Chronotype", agent.genome.chronotype),
+                ("Curiosité (gène)", f"{agent.genome.get('curiosite'):.2f}"),
+                ("Sociabilité (gène)", f"{agent.genome.get('sociabilite'):.2f}"),
+                ("Agressivité", f"{agent.genome.get('agressivite'):.2f}"),
+                ("Altruisme", f"{agent.genome.get('altruisme'):.2f}"),
+                ("Cohésion tribale", f"{agent.genome.get('cohesion_tribu'):.2f}"),
+                ("Mémoire", f"{agent.genome.get('memoire'):.2f}"),
+                ("Apprentissage", f"{agent.genome.get('taux_apprentissage'):.2f}"),
             ]
         if type_e == "plante":
             plante = next((p for p in monde.plantes if p.id == ident), None)
@@ -683,9 +715,9 @@ def run_pygame():
                     context_menu = None
                     if (width - PANEL_WIDTH + 18 <= event.pos[0] < width - 18
                             and 58 <= event.pos[1] < 88):
-                        onglets = ("monde", "observatoire", "infos")
-                        largeur_onglet = (PANEL_WIDTH - 36) // 3
-                        index_onglet = min(2, (event.pos[0] - (width - PANEL_WIDTH + 18)) // largeur_onglet)
+                        onglets = ("monde", "observatoire", "infos", "vocabulaire")
+                        largeur_onglet = (PANEL_WIDTH - 36) // 4
+                        index_onglet = min(3, (event.pos[0] - (width - PANEL_WIDTH + 18)) // largeur_onglet)
                         vue_panneau = onglets[index_onglet]
                     elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
                         defiler(-45)
@@ -706,7 +738,7 @@ def run_pygame():
                         paused = False
                         selected_id = None
                         selection = None
-                        scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0}
+                        scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
                         context_menu = None
                         status_message = "Simulation réinitialisée — tour 0"
                     elif rects["slower"].collidepoint(event.pos):
