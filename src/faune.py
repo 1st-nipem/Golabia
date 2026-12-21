@@ -186,22 +186,35 @@ class Faune:
         for index in range(nb_predateurs):
             self._ajouter(monde, "canide", True, index)
 
-    def _ajouter(self, monde, espece, carnivore, index):
-        pos = None
-        for _ in range(100):
-            candidate = np.asarray([
-                random.uniform(8.0, WORLD_SIZE - 8.0),
-                random.uniform(8.0, WORLD_SIZE - 8.0),
-            ], dtype=np.float32)
-            if np.linalg.norm(candidate - HOME_POS) > 18.0 and monde.position_libre(candidate, marge=3.0):
-                pos = candidate
-                break
-        if pos is None:
+    def _ajouter(self, monde, espece, carnivore, index, pos=None):
+        position = None
+        if pos is not None:
+            candidate = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
+            if monde.position_libre(candidate, marge=3.0):
+                position = candidate
+        else:
+            for _ in range(100):
+                candidate = np.asarray([
+                    random.uniform(8.0, WORLD_SIZE - 8.0),
+                    random.uniform(8.0, WORLD_SIZE - 8.0),
+                ], dtype=np.float32)
+                if np.linalg.norm(candidate - HOME_POS) > 18.0 and monde.position_libre(candidate, marge=3.0):
+                    position = candidate
+                    break
+        if position is None:
             return None
-        animal = AnimalFaune(f"FAU_{self.prochain_id}", pos, espece, carnivore)
+        animal = AnimalFaune(f"FAU_{self.prochain_id}", position, espece, carnivore)
         self.prochain_id += 1
         self.animaux.append(animal)
         return animal
+
+    def ajouter_herbivore(self, monde, pos):
+        """Ajoute un herbivore à la position cliquée."""
+        return self._ajouter(monde, "herbivore", False, self.prochain_id, pos=pos)
+
+    def ajouter_predateur(self, monde, pos):
+        """Ajoute un canidé prédateur à la position cliquée."""
+        return self._ajouter(monde, "canide", True, self.prochain_id, pos=pos)
 
     @property
     def predateurs(self):

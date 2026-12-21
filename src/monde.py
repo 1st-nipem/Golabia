@@ -10,7 +10,7 @@ import torch
 from src.constantes import *  # noqa: F401,F403
 from src.cerveaux.emotionnel import CerveauEmotionnel
 from src.cerveaux.vlm import VisionLanguageBrain, entrainer_vlm
-from src.nourriture import generer_plantes
+from src.nourriture import Plante, generer_plantes
 from src.genetique import Genome, forme_sensorielle, crossover, muter
 from src.faune import Faune
 from src.tribus import Tribu
@@ -139,24 +139,41 @@ def generer_zones(nb_zones=NB_ZONES):
     return zones
 
 
-def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE):
-    """Génère les obstacles par zone, en évitant le Home et les chevauchements."""
+def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
+    """Génère les obstacles par zone, en évitant le Home et les chevauchements.
+
+    nb_total permet de fixer un nombre global pour le décor initial sans
+    changer le comportement historique des appels utilisant nb_par_zone.
+    """
     obstacles = []
     oid = 0
-    for zone in zones:
-        for _ in range(nb_par_zone):
-            for _try in range(30):
-                angle = random.uniform(0, 2 * math.pi)
-                dist = random.uniform(6.0, zone.rayon * 0.8)
-                pos = zone.centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * dist
-                if np.linalg.norm(pos - HOME_POS) < HOME_RADIUS + 14.0:
-                    continue
-                rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
-                if any(float(np.linalg.norm(pos - o.pos)) < rayon + o.rayon + 6.0 for o in obstacles):
-                    continue
-                obstacles.append(Obstacle(oid, pos, rayon, random.choice(OBSTACLE_TYPES)))
-                oid += 1
-                break
+    if not zones:
+        return obstacles
+    if nb_total is not None:
+        nombre = max(0, int(nb_total))
+        emplacements = random.sample(zones, min(nombre, len(zones)))
+        if nombre > len(emplacements):
+            emplacements.extend(
+                zones[index % len(zones)]
+                for index in range(nombre - len(emplacements))
+            )
+    else:
+        emplacements = [
+            zone for zone in zones for _ in range(max(0, int(nb_par_zone)))
+        ]
+    for zone in emplacements:
+        for _try in range(60):
+            angle = random.uniform(0, 2 * math.pi)
+            dist = random.uniform(6.0, zone.rayon * 0.8)
+            pos = zone.centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * dist
+            if np.linalg.norm(pos - HOME_POS) < HOME_RADIUS + 14.0:
+                continue
+            rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
+            if any(float(np.linalg.norm(pos - o.pos)) < rayon + o.rayon + 6.0 for o in obstacles):
+                continue
+            obstacles.append(Obstacle(oid, pos, rayon, random.choice(OBSTACLE_TYPES)))
+            oid += 1
+            break
     return obstacles
 
 
@@ -165,26 +182,26 @@ class MondeDynamique2D:
         self.mode_couleurs = mode_couleurs
         self.tour = 0
         self.zones = generer_zones()
-        self.obstacles = generer_obstacles(self.zones)
-        self.plantes = generer_plantes(self.zones, self.obstacles)
-        # Liste extensible : les prédateurs seront introduits dans une phase ultérieure.
+        self.obstacles = generer_obstacles(self.zones, nb_total=NB_OBSTACLES_INITIAUX)
+        self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=NB_PLANTES)
+        self.prochain_id_plante = len(self.plantes) + 1
+        # Les animaux sont introduits manuellement depuis le menu contextuel.
         self.predateurs = []
         self.objets = []
         self._generer_objets()
         self.agents = [Agent(i) for i in range(NUM_AGENTS)]
         self.prochain_agent_id = len(self.agents)
-        self.faune = Faune(self)
+        self.faune = Faune(self, nb_herbivores=0, nb_predateurs=0)
         self.tribus = []
         for tribu_id, couleur in (
             (0, (218, 164, 75)),
-            (1, (105, 145, 205)),
         ):
-            membres = [agent for agent in self.agents if agent.id % 2 == tribu_id]
-            if tribu_id == 0:
-                # La première tribu commence avec une morphologie circulaire.
-                for agent in membres:
-                    agent.genome.set("nb_sommets", 1.0)
-                    agent.genome.set("courbure", 1.0)
+            # Tous les Kiklos initiaux forment une seule tribu.
+            membres = list(self.agents)
+            # La tribu fondatrice commence avec une morphologie circulaire.
+            for agent in membres:
+                agent.genome.set("nb_sommets", 1.0)
+                agent.genome.set("courbure", 1.0)
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
             self.tribus.append(Tribu(tribu_id, couleur=couleur, signature=signature))
@@ -313,6 +330,43 @@ class MondeDynamique2D:
     def position_libre(self, pos, marge=0.0):
         """False si la position tombe dans un obstacle."""
         return not any(ob.contient(pos, marge) for ob in self.obstacles)
+
+    def ajouter_plante(self, pos):
+        """Ajoute une plante à la position demandée si le terrain est libre."""
+        position = np.clip(np.asarray(pos, dtype=np.float32), 5.0, WORLD_SIZE - 5.0)
+        if not self.position_libre(position, marge=2.0):
+            return None
+        zone = self.zone_at(position)
+        humidite = float(np.clip(zone.humidite, 0.0, 1.0))
+        couleur = (
+            int(35 + 20 * humidite),
+            int(115 + 85 * humidite),
+            int(45 + 20 * (1.0 - humidite)),
+        )
+        plante = Plante(
+            f"PLANTE_{self.prochain_id_plante}",
+            position,
+            zone.id,
+            taux_croissance=CROISSANCE_PLANTE_BASE,
+            couleur=couleur,
+        )
+        self.prochain_id_plante += 1
+        self.plantes.append(plante)
+        return plante
+
+    def ajouter_obstacle(self, pos):
+        """Ajoute un obstacle à la position du clic, sans chevauchement."""
+        position = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
+        if np.linalg.norm(position - HOME_POS) < HOME_RADIUS + 10.0:
+            return None
+        rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
+        if any(float(np.linalg.norm(position - ob.pos)) < rayon + ob.rayon + 2.0
+               for ob in self.obstacles):
+            return None
+        obstacle_id = max((ob.id for ob in self.obstacles), default=-1) + 1
+        obstacle = Obstacle(obstacle_id, position, rayon, random.choice(OBSTACLE_TYPES))
+        self.obstacles.append(obstacle)
+        return obstacle
 
     def predateur_percu(self, agent):
         """Détecte un prédateur proche sans confondre les objets d'apprentissage avec une menace."""
