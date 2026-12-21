@@ -149,11 +149,18 @@ def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
     oid = 0
     if not zones:
         return obstacles
-    emplacements = (
-        [zones[index % len(zones)] for index in range(max(0, int(nb_total)))]
-        if nb_total is not None
-        else [zone for zone in zones for _ in range(max(0, int(nb_par_zone)))]
-    )
+    if nb_total is not None:
+        nombre = max(0, int(nb_total))
+        emplacements = random.sample(zones, min(nombre, len(zones)))
+        if nombre > len(emplacements):
+            emplacements.extend(
+                zones[index % len(zones)]
+                for index in range(nombre - len(emplacements))
+            )
+    else:
+        emplacements = [
+            zone for zone in zones for _ in range(max(0, int(nb_par_zone)))
+        ]
     for zone in emplacements:
         for _try in range(60):
             angle = random.uniform(0, 2 * math.pi)
@@ -176,7 +183,7 @@ class MondeDynamique2D:
         self.tour = 0
         self.zones = generer_zones()
         self.obstacles = generer_obstacles(self.zones, nb_total=NB_OBSTACLES_INITIAUX)
-        self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=3)
+        self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=NB_PLANTES)
         self.prochain_id_plante = len(self.plantes) + 1
         # Les animaux sont introduits manuellement depuis le menu contextuel.
         self.predateurs = []
