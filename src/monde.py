@@ -191,6 +191,7 @@ class MondeDynamique2D:
             for agent in membres:
                 self.tribus[-1].accueillir(agent)
         self.prochaine_tribu_id = len(self.tribus)
+        self._dernier_essaimage_tour = -DELAI_ESSAIMAGE
         # Registre permanent : contrairement à self.agents, il conserve aussi les Kiklos morts.
         self.registre_agents = {agent.id: agent for agent in self.agents}
         self.rumeurs = []
@@ -691,11 +692,11 @@ class MondeDynamique2D:
             )
 
     def _fonder_nouveaux_homes(self):
-        """Un explorateur éloigné fonde une tribu fille avec ses proches alliés."""
-        if len(self.tribus) >= 6:
+        """Un explorateur éloigné fonde une tribu fille avec plusieurs alliés."""
+        if len(self.tribus) >= 6 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
             return
         for agent in self.agents:
-            if agent.mode not in ("EXPLORE", "RETOUR"):
+            if agent.mode != "EXPLORE":
                 continue
             tribu_origine = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu_origine is None:
@@ -711,6 +712,18 @@ class MondeDynamique2D:
             if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
                     or not self.position_libre(agent.pos, marge=HOME_RADIUS)):
                 continue
+            candidats = [
+                membre for membre in self.agents
+                if membre.tribu_id == tribu_origine.id
+                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
+                and membre.est_vivant()
+                and membre.genome.get("cohesion_tribu") >= 0.35
+            ]
+            if agent not in candidats:
+                candidats.insert(0, agent)
+            # Une fondation solitaire ne suffit plus : il faut au moins deux Kiklos.
+            if len(candidats) < 2:
+                continue
             nouvelle = Tribu(
                 self.prochaine_tribu_id,
                 couleur=agent.couleur_lignee,
@@ -721,19 +734,11 @@ class MondeDynamique2D:
                 generation=tribu_origine.generation + 1,
             )
             self.prochaine_tribu_id += 1
-            candidats = [
-                membre for membre in self.agents
-                if membre.tribu_id == tribu_origine.id
-                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
-                and membre.est_vivant()
-                and membre.genome.get("cohesion_tribu") >= 0.35
-            ]
-            if agent not in candidats:
-                candidats.insert(0, agent)
             self.tribus.append(nouvelle)
             for membre in candidats:
                 tribu_origine.retirer(membre.id)
                 nouvelle.accueillir(membre)
+            self._dernier_essaimage_tour = self.tour
             self.logs.append(
                 f"[T{self.tour}] Essaimage : {nouvelle.nom} (G{nouvelle.generation}) "
                 f"se sépare de {tribu_origine.nom} avec {len(candidats)} membre(s)"
