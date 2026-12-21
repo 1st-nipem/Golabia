@@ -21,6 +21,7 @@ from src.constantes import RAYON_TERRITOIRE_TRIBU
 WINDOW_WIDTH = 1260
 WINDOW_HEIGHT = 850
 PANEL_WIDTH = 340
+INFO_PANEL_WIDTH = 320
 BOTTOM_HEIGHT = 86
 FPS = 60
 STEP_INTERVAL_MS = 130
@@ -111,7 +112,7 @@ def run_pygame():
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0) + delta, max_scroll))
 
     def map_rect_for(width, height):
-        return pygame.Rect(20, 20, width - PANEL_WIDTH - 50, height - BOTTOM_HEIGHT - 40)
+        return pygame.Rect(20, 20, width - PANEL_WIDTH - INFO_PANEL_WIDTH - 70, height - BOTTOM_HEIGHT - 40)
 
     def world_to_screen(pos, rect):
         scale = min(rect.width, rect.height) / WORLD_SIZE
@@ -179,8 +180,8 @@ def run_pygame():
 
         # Navigation : informations instantanées, observatoire et fiche INFOS.
         tab_y = y + 58
-        tab_width = (width - 36) // 4
-        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"), ("infos", "INFOS"), ("vocabulaire", "VOCABULAIRE"))):
+        tab_width = (width - 36) // 3
+        for index, (key, label) in enumerate((("monde", "MONDE"), ("observatoire", "OBSERVATOIRE"), ("vocabulaire", "VOCABULAIRE"))):
             tab = pygame.Rect(px + index * tab_width, tab_y, tab_width - 4, 30)
             active = vue_panneau == key
             pygame.draw.rect(surface, BLUE if active else (43, 51, 65), tab, border_radius=5)
@@ -618,6 +619,51 @@ def run_pygame():
             ]
         return []
 
+    def draw_info_panel(surface, x, y, width, height):
+        """Panneau indépendant à droite : fiche de l'élément sélectionné."""
+        pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
+        px = x + 16
+        draw_text(surface, "INFOS", px, y + 18, TEXT, title_font)
+        pygame.draw.line(surface, (65, 74, 88), (px, y + 52), (x + width - 16, y + 52), 1)
+
+        rows = infos_du_element_selectionne()
+        py = y + 66
+        if not rows:
+            draw_text(surface, "Aucun élément sélectionné.", px, py, MUTED, small)
+            py += 26
+            draw_text(surface, "Cliquez sur un Kiklos dans MONDE", px, py, MUTED, tiny)
+            py += 17
+            draw_text(surface, "ou directement sur un élément de la carte.", px, py, MUTED, tiny)
+            return
+
+        clip = pygame.Rect(x + 8, y + 60, width - 16, max(0, height - 68))
+        old_clip = surface.get_clip()
+        surface.set_clip(clip)
+        label_width = 112
+        for label, value in rows:
+            if label == "CARACTÉRISTIQUES (GÉNOME)":
+                py += 4
+                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
+                py += 7
+                draw_text(surface, label, px, py, MUTED, tiny)
+                py += 19
+                continue
+            if not label and not value:
+                py += 5
+                continue
+            if label:
+                draw_text(surface, label, px, py, MUTED, tiny)
+            value_text = str(value)
+            max_width = max(40, width - label_width - 26)
+            value_img = tiny.render(value_text, True, TEXT)
+            if value_img.get_width() > max_width:
+                while value_text and tiny.size(value_text + "…")[0] > max_width:
+                    value_text = value_text[:-1]
+                value_img = tiny.render(value_text + ("…" if value_text != str(value) else ""), True, TEXT)
+            surface.blit(value_img, (px + label_width, py))
+            py += 17
+        surface.set_clip(old_clip)
+
     def dessiner_scrollbar(surface, x_panel, width_panel, content_top, ch, max_scroll):
         """Barre de scroll up/down avec pouce draggable."""
         if ch <= 10:
@@ -745,8 +791,9 @@ def run_pygame():
             screen.blit(veil, (0, 0))
         screen.set_clip(prev_clip)
 
-        panel_x = width - PANEL_WIDTH
+        panel_x = width - PANEL_WIDTH - INFO_PANEL_WIDTH
         draw_panel(screen, panel_x, 0, PANEL_WIDTH, height - BOTTOM_HEIGHT)
+        draw_info_panel(screen, width - INFO_PANEL_WIDTH, 0, INFO_PANEL_WIDTH, height - BOTTOM_HEIGHT)
         pygame.draw.rect(screen, (17, 21, 29), (0, height - BOTTOM_HEIGHT, width, BOTTOM_HEIGHT))
         rects = button_rects(width, height)
         controls = [
@@ -829,11 +876,12 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
-                    if (width - PANEL_WIDTH + 18 <= event.pos[0] < width - 18
+                    panel_left = width - PANEL_WIDTH - INFO_PANEL_WIDTH
+                    if (panel_left + 18 <= event.pos[0] < panel_left + PANEL_WIDTH - 18
                             and 58 <= event.pos[1] < 88):
-                        onglets = ("monde", "observatoire", "infos", "vocabulaire")
-                        largeur_onglet = (PANEL_WIDTH - 36) // 4
-                        index_onglet = min(3, (event.pos[0] - (width - PANEL_WIDTH + 18)) // largeur_onglet)
+                        onglets = ("monde", "observatoire", "vocabulaire")
+                        largeur_onglet = (PANEL_WIDTH - 36) // 3
+                        index_onglet = min(2, (event.pos[0] - (panel_left + 18)) // largeur_onglet)
                         vue_panneau = onglets[index_onglet]
                     elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
                         defiler(-45)
@@ -847,17 +895,14 @@ def run_pygame():
                             tribus_repliees.remove(tribu_id)
                         else:
                             tribus_repliees.add(tribu_id)
-                    elif getattr(event, "clicks", 1) >= 2 and any(
-                        rect.collidepoint(event.pos) for rect, _ in kiklos_hitboxes
-                    ):
+                    elif any(rect.collidepoint(event.pos) for rect, _ in kiklos_hitboxes):
                         agent_id = next(
                             ident for rect, ident in kiklos_hitboxes
                             if rect.collidepoint(event.pos)
                         )
                         selection = ("kiklos", agent_id)
-                        vue_panneau = "infos"
-                        scroll_panneau["infos"] = 0
-                        status_message = f"Fiche du Kiklos {agent_id + 1}"
+                        selected_id = None
+                        status_message = f"Kiklos {agent_id + 1} sélectionné — fiche à droite"
                     elif rects["play_pause"].collidepoint(event.pos):
                         paused = not paused
                         status_message = "Simulation en pause" if paused else "Simulation en cours"
@@ -881,8 +926,7 @@ def run_pygame():
                         selection = trouver_selection(world_pos)
                         selected_id = selection[1] if selection and selection[0] == "objet" else None
                         if selection:
-                            vue_panneau = "infos"
-                            status_message = "Élément sélectionné — voir l'onglet INFOS"
+                            status_message = "Élément sélectionné — fiche actualisée à droite"
                 elif event.button == 3 and inner.collidepoint(event.pos):
                     context_world_pos = screen_to_world(event.pos, inner)
                     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
