@@ -177,21 +177,44 @@ def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
     return obstacles
 
 
+PARAMETRES_INITIAUX_DEFAUT = {
+    "kiklos": NUM_AGENTS,
+    "plantes": NB_PLANTES,
+    "obstacles": NB_OBSTACLES_INITIAUX,
+    "herbivores": 0,
+    "predateurs": 0,
+    "capacite_tribu": CAPACITE_TRIBU,
+    "nom_tribu": "Kavelo",
+}
+
+
 class MondeDynamique2D:
-    def __init__(self, mode_couleurs=MODE_COULEURS_MONDE):
+    def __init__(self, mode_couleurs=MODE_COULEURS_MONDE, parametres=None):
         self.mode_couleurs = mode_couleurs
+        self.parametres_initiaux = dict(PARAMETRES_INITIAUX_DEFAUT)
+        if parametres:
+            self.parametres_initiaux.update(parametres)
+        self.parametres_initiaux["kiklos"] = max(1, int(self.parametres_initiaux["kiklos"]))
+        for cle in ("plantes", "obstacles", "herbivores", "predateurs"):
+            self.parametres_initiaux[cle] = max(0, int(self.parametres_initiaux[cle]))
+        self.parametres_initiaux["capacite_tribu"] = max(1, int(self.parametres_initiaux["capacite_tribu"]))
+        self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
         self.zones = generer_zones()
-        self.obstacles = generer_obstacles(self.zones, nb_total=NB_OBSTACLES_INITIAUX)
-        self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=NB_PLANTES)
+        self.obstacles = generer_obstacles(self.zones, nb_total=self.parametres_initiaux["obstacles"])
+        self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=self.parametres_initiaux["plantes"])
         self.prochain_id_plante = len(self.plantes) + 1
         # Les animaux sont introduits manuellement depuis le menu contextuel.
         self.predateurs = []
         self.objets = []
         self._generer_objets()
-        self.agents = [Agent(i) for i in range(NUM_AGENTS)]
+        self.agents = [Agent(i) for i in range(self.parametres_initiaux["kiklos"])]
         self.prochain_agent_id = len(self.agents)
-        self.faune = Faune(self, nb_herbivores=0, nb_predateurs=0)
+        self.faune = Faune(
+            self,
+            nb_herbivores=self.parametres_initiaux["herbivores"],
+            nb_predateurs=self.parametres_initiaux["predateurs"],
+        )
         self.tribus = []
         for tribu_id, couleur in (
             (0, (218, 164, 75)),
@@ -204,7 +227,11 @@ class MondeDynamique2D:
                 agent.genome.set("courbure", 1.0)
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
-            self.tribus.append(Tribu(tribu_id, couleur=couleur, signature=signature))
+            self.tribus.append(Tribu(
+                tribu_id, nom=self.parametres_initiaux["nom_tribu"],
+                couleur=couleur, signature=signature,
+            ))
+            self.tribus[-1].capacite = self.parametres_initiaux["capacite_tribu"]
             for agent in membres:
                 self.tribus[-1].accueillir(agent)
         self.prochaine_tribu_id = len(self.tribus)
@@ -310,6 +337,21 @@ class MondeDynamique2D:
             f"[T{self.tour}] Naissance kiklos {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
         )
         return enfant
+
+    def compter_kiklos_vivants(self, tribu_id=None):
+        """Compte exclusivement les Kiklos encore vivants, globalement ou par tribu."""
+        return sum(
+            1 for agent in self.agents
+            if agent.est_vivant() and (tribu_id is None or agent.tribu_id == tribu_id)
+        )
+
+    def compter_kiklos_total(self, tribu_id=None):
+        """Compte les Kiklos connus du registre, y compris les morts, par appartenance actuelle/historique."""
+        registre = getattr(self, "registre_agents", {})
+        if tribu_id is None:
+            return len(registre)
+        tribu = next((t for t in self.tribus if t.id == tribu_id), None)
+        return len(getattr(tribu, "membres_historiques", ())) if tribu else 0
 
     def zone_at(self, pos):
         """Zone la plus proche d'une position."""
@@ -756,11 +798,11 @@ class MondeDynamique2D:
             if tribu_origine is None:
                 continue
             distance = float(np.linalg.norm(agent.pos - tribu_origine.home))
-            if distance < DISTANCE_FONDATION_HOME:
+            if distance < max(DISTANCE_FONDATION_HOME, DISTANCE_MIN_HOMES_TRIBUS):
                 continue
             zone = self.zone_at(agent.pos)
             homes_proches = any(
-                float(np.linalg.norm(agent.pos - tribu.home)) < HOME_RADIUS * 2.5
+                float(np.linalg.norm(agent.pos - tribu.home)) < DISTANCE_MIN_HOMES_TRIBUS
                 for tribu in self.tribus
             )
             if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
