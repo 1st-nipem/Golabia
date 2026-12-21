@@ -565,7 +565,7 @@ class MondeDynamique2D:
             for second in self.agents[index + 1:]:
                 if not second.est_vivant():
                     continue
-                if float(np.linalg.norm(premier.pos - second.pos)) > 12.0:
+                if float(np.linalg.norm(premier.pos - second.pos)) > DISTANCE_RENCONTRE_INTERTRIBALE:
                     continue
                 if premier.tribu_id == second.tribu_id:
                     continue
@@ -618,7 +618,7 @@ class MondeDynamique2D:
         sociabilite = (
             parent_a.genome.get("sociabilite") + parent_b.genome.get("sociabilite")
         ) / 2.0
-        if sociabilite < 0.55:
+        if sociabilite < SEUIL_SOCIABILITE_METISSAGE:
             return None
         genome = muter(crossover(parent_a.genome, parent_b.genome),
                        taux=TAUX_MUTATION, amplitude=AMPLITUDE_MUTATION)
@@ -668,7 +668,7 @@ class MondeDynamique2D:
             gagnant = candidats[0]
             self._priorite_recolte[plante.id] = gagnant.id
             for perdant in candidats[1:]:
-                perdant.energie = max(0.0, perdant.energie - 0.35)
+                perdant.energie = max(0.0, perdant.energie - COUT_CONFLIT_RESSOURCE)
                 perdant.emotions.calme = max(0.0, perdant.emotions.calme - 0.01)
             self.logs.append(
                 f"[T{self.tour}] Compétition pour {plante.id} : Ag.{gagnant.id + 1} prend l'avantage"
@@ -708,7 +708,7 @@ class MondeDynamique2D:
             candidats = [
                 membre for membre in self.agents
                 if membre.tribu_id == tribu_origine.id
-                and float(np.linalg.norm(membre.pos - agent.pos)) <= 14.0
+                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
                 and membre.est_vivant()
                 and membre.genome.get("cohesion_tribu") >= 0.35
             ]
