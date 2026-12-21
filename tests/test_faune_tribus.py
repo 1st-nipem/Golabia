@@ -411,6 +411,7 @@ def test_living_kiklos_count_excludes_dead_agents_globally_and_per_tribe():
 
 def test_predator_is_faster_and_spends_less_energy_in_its_birth_habitat():
     world = MondeDynamique2D()
+    world.obstacles = []
     zone_origine = world.zones[0]
     predator = world.faune.ajouter_predateur(world, zone_origine.centre)
     assert predator is not None
