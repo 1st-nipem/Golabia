@@ -203,7 +203,7 @@ def run_pygame():
                 surface.blit(value_img, (cell_x + 7, cell_y + 18))
 
             graph_y = py + 3 * 43 + 10
-            draw_text(surface, "DYNAMIQUE DE LA POPULATION", px, graph_y, MUTED, small)
+            draw_text(surface, "TENDANCES : POPULATION ET APPRENTISSAGE", px, graph_y, MUTED, small)
 
             def draw_series_chart(chart_rect, key, color, label):
                 pygame.draw.rect(surface, (35, 42, 54), chart_rect, border_radius=4)
@@ -232,7 +232,11 @@ def run_pygame():
                 pygame.Rect(px, graph_y + 106, width - 36, chart_height),
                 "tribus", BLUE, "Tribus"
             )
-            events_y = graph_y + 194
+            draw_series_chart(
+                pygame.Rect(px, graph_y + 190, width - 36, chart_height),
+                "objets_appris", ORANGE, "Objets appris"
+            )
+            events_y = graph_y + 278
             pygame.draw.line(surface, (65, 74, 88), (px, events_y), (x + width - 18, events_y), 1)
             draw_text(surface, "ÉVÉNEMENTS RÉCENTS", px, events_y + 10, MUTED, small)
             for index, log in enumerate(reversed(monde.logs[-8:])):
