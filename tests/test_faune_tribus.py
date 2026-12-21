@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from src.constantes import HOME_POS, WORLD_SIZE
 from src.faune import AnimalFaune, Faune
 from src.monde import MondeDynamique2D
 from src.tribus import Tribu
@@ -126,7 +127,7 @@ def test_agents_belong_to_stable_tribes_and_newborn_inherits_a_parent_tribe():
     assert all(agent.tribu_id is not None for agent in world.agents)
     parent = world.agents[0]
     parent.genome.set("agressivite", 0.0)
-    parent.pos = np.asarray([75.0, 75.0], dtype=np.float32)
+    parent.pos = HOME_POS.copy()
     parent.mode = "REPOS"
     parent.age = 3000
     parent.energie = 145.0
@@ -378,3 +379,53 @@ def test_reproduction_prefers_cross_tribe_pair_when_available():
 
     assert child is not None
     assert set(child.parents) == {first.id, third.id}
+
+
+
+def test_world_initial_parameters_are_configurable():
+    world = MondeDynamique2D(parametres={
+        "kiklos": 8, "plantes": 5, "obstacles": 2,
+        "herbivores": 3, "predateurs": 2,
+        "capacite_tribu": 9, "nom_tribu": "Zelora",
+    })
+
+    assert len(world.agents) == 8
+    assert len(world.plantes) == 5
+    assert len(world.obstacles) == 2
+    assert len(world.faune.herbivores) == 3
+    assert len(world.faune.predateurs) == 2
+    assert world.tribus[0].nom == "Zelora"
+    assert world.tribus[0].capacite == 9
+
+
+def test_living_kiklos_count_excludes_dead_agents_globally_and_per_tribe():
+    world = MondeDynamique2D()
+    tribe_id = world.agents[0].tribu_id
+    world.agents[0].sante = 0.0
+
+    assert world.compter_kiklos_vivants() == len(world.agents) - 1
+    assert world.compter_kiklos_vivants(tribu_id) == len(world.agents) - 1
+    assert world.compter_kiklos_total() == len(world.registre_agents)
+    assert world.compter_kiklos_total(tribu_id) == len(world.tribus[0].membres_historiques)
+
+
+def test_predator_is_faster_and_spends_less_energy_in_its_birth_habitat():
+    world = MondeDynamique2D()
+    zone_origine = world.zones[0]
+    predator = world.faune.ajouter_predateur(world, zone_origine.centre)
+    assert predator is not None
+    vitesse_origine = predator._vitesse_locale(world)
+    cout_origine = 0.014 if predator._dans_habitat_origine(world) else 0.030
+
+    zone_etrangere = next(zone for zone in world.zones if zone.id != zone_origine.id)
+    predator.pos = zone_etrangere.centre.copy()
+    vitesse_etrangere = predator._vitesse_locale(world)
+    cout_etranger = 0.014 if predator._dans_habitat_origine(world) else 0.030
+
+    assert predator.habitat_origine_id == zone_origine.id
+    assert vitesse_origine > vitesse_etrangere
+    assert cout_origine < cout_etranger
+
+
+def test_world_map_has_four_times_the_previous_surface():
+    assert WORLD_SIZE == 300.0
