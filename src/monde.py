@@ -40,6 +40,7 @@ class Agent:
         self.tours_repos = 0
         self.pression_surpopulation = 0.0
         self.tribus_reconnues = set()
+        self.rumeurs_connues = set()
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -186,6 +187,8 @@ class MondeDynamique2D:
                 self.tribus[-1].accueillir(agent)
         self.prochaine_tribu_id = len(self.tribus)
         self.rumeurs = []
+        self._priorite_recolte = {}
+        self._metissages_tour = set()
         self.dictionnaire_objets = {}
         self.prototypes_sensoriels = []
         self.lexique_emergent = {
@@ -215,7 +218,22 @@ class MondeDynamique2D:
         eligibles.sort(key=lambda agent: (-agent.energie, agent.id))
         parents = ()
         if len(eligibles) >= 2:
-            parent_a, parent_b = eligibles[:2]
+            paires_intertribales = [
+                (a, b) for index, a in enumerate(eligibles)
+                for b in eligibles[index + 1:] if a.tribu_id != b.tribu_id
+            ]
+            if paires_intertribales:
+                parent_a, parent_b = max(
+                    paires_intertribales,
+                    key=lambda paire: (
+                        paire[0].genome.get("sociabilite") + paire[1].genome.get("sociabilite"),
+                        paire[0].energie + paire[1].energie,
+                        -paire[0].id,
+                        -paire[1].id,
+                    ),
+                )
+            else:
+                parent_a, parent_b = eligibles[:2]
             genome = crossover(parent_a.genome, parent_b.genome)
             genome = muter(genome, taux=TAUX_MUTATION, amplitude=AMPLITUDE_MUTATION)
             parents = (parent_a, parent_b)
@@ -458,6 +476,9 @@ class MondeDynamique2D:
 
     def recolter_plante(self, agent, plante):
         """Transfère le stock disponible d'une plante vers l'énergie d'un agent."""
+        gagnant = self._priorite_recolte.get(plante.id)
+        if gagnant is not None and gagnant != agent.id:
+            return 0.0
         gain = plante.recolter()
         if gain <= 0.0:
             return 0.0
@@ -537,21 +558,124 @@ class MondeDynamique2D:
         self.memoire_visuelle.append((capteur_vec, mots_maj))
 
     def _echanger_lexiques(self):
-        """Les rencontres proches transmettent les mots entre tribus."""
+        """Les rencontres diffusent lexiques et rumeurs, et favorisent les liens inter-tribaux."""
         for index, premier in enumerate(self.agents):
+            if not premier.est_vivant():
+                continue
             for second in self.agents[index + 1:]:
-                if premier.tribu_id == second.tribu_id:
+                if not second.est_vivant():
                     continue
                 if float(np.linalg.norm(premier.pos - second.pos)) > 12.0:
+                    continue
+                if premier.tribu_id == second.tribu_id:
                     continue
                 tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
                 tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
                 if tribu_a and tribu_b:
+                    avant_a = sum(len(v) for v in tribu_a.lexique.values())
+                    avant_b = sum(len(v) for v in tribu_b.lexique.values())
                     tribu_a.partager_avec(tribu_b)
                     tribu_b.partager_avec(tribu_a)
+                    apres_a = sum(len(v) for v in tribu_a.lexique.values())
+                    apres_b = sum(len(v) for v in tribu_b.lexique.values())
+                    if apres_a > avant_a or apres_b > avant_b:
+                        self.logs.append(
+                            f"[T{self.tour}] Rencontre culturelle : {tribu_a.nom} ↔ {tribu_b.nom}"
+                        )
+                for rumeur in self.rumeurs:
+                    connus = rumeur.setdefault("connue_par", {rumeur.get("auteur")})
+                    if premier.id in connus and second.id not in connus:
+                        connus.add(second.id)
+                        second.rumeurs_connues.add(rumeur["obj_id"])
+                        self.logs.append(
+                            f"[T{self.tour}] Rumeur {rumeur['obj_id']} transmise de Ag.{premier.id + 1} à Ag.{second.id + 1}"
+                        )
+                    elif second.id in connus and premier.id not in connus:
+                        connus.add(premier.id)
+                        premier.rumeurs_connues.add(rumeur["obj_id"])
+                        self.logs.append(
+                            f"[T{self.tour}] Rumeur {rumeur['obj_id']} transmise de Ag.{second.id + 1} à Ag.{premier.id + 1}"
+                        )
+                premier.emotions.sociabilite = min(1.0, premier.emotions.sociabilite + 0.002)
+                second.emotions.sociabilite = min(1.0, second.emotions.sociabilite + 0.002)
+                self._tenter_metissage_intertribal(premier, second)
+
+    def _tenter_metissage_intertribal(self, parent_a, parent_b):
+        """Une rencontre fertile peut produire une descendance issue de deux tribus."""
+        paire = tuple(sorted((parent_a.id, parent_b.id)))
+        if paire in self._metissages_tour or len(self.agents) >= POPULATION_MAX:
+            return None
+        if parent_a.tribu_id == parent_b.tribu_id:
+            return None
+        if any(
+            not agent.est_vivant()
+            or agent.age < AGE_REPRODUCTION_MIN
+            or agent.energie < ENERGIE_REPRODUCTION_MIN
+            or agent.cooldown_reproduction > 0
+            for agent in (parent_a, parent_b)
+        ):
+            return None
+        sociabilite = (
+            parent_a.genome.get("sociabilite") + parent_b.genome.get("sociabilite")
+        ) / 2.0
+        if sociabilite < 0.55:
+            return None
+        genome = muter(crossover(parent_a.genome, parent_b.genome),
+                       taux=TAUX_MUTATION, amplitude=AMPLITUDE_MUTATION)
+        for parent in (parent_a, parent_b):
+            parent.energie = max(0.0, parent.energie - COUT_REPRODUCTION_PARENT)
+            parent.cooldown_reproduction = DELAI_REPRODUCTION
+        position = (parent_a.pos + parent_b.pos) / 2.0
+        enfant = Agent(
+            self.prochain_agent_id,
+            genome=genome,
+            pos=position,
+            generation=max(parent_a.generation, parent_b.generation) + 1,
+            parents=(parent_a.id, parent_b.id),
+        )
+        self.prochain_agent_id += 1
+        self.agents.append(enfant)
+        parent_social = max(
+            (parent_a, parent_b),
+            key=lambda parent: parent.genome.get("cohesion_tribu"),
+        )
+        tribu = next((t for t in self.tribus if t.id == parent_social.tribu_id), None)
+        if tribu is not None:
+            tribu.accueillir(enfant)
+        self._metissages_tour.add(paire)
+        self.logs.append(
+            f"[T{self.tour}] Métissage inter-tribal : naissance Ag.{enfant.id + 1} "
+            f"(parents {parent_a.id + 1} × {parent_b.id + 1})"
+        )
+        return enfant
+
+    def _resoudre_competitions_ressources(self):
+        """Désigne un dominant par plante disputée et rend le conflit coûteux."""
+        self._priorite_recolte = {}
+        for plante in self.plantes:
+            candidats = [
+                agent for agent in self.agents
+                if agent.est_vivant()
+                and float(np.linalg.norm(agent.pos - plante.pos)) <= DISTANCE_RECOLTE + 2.0
+            ]
+            if len(candidats) < 2:
+                continue
+            candidats.sort(key=lambda agent: (
+                agent.energie - 8.0 * agent.genome.get("agressivite"),
+                -agent.genome.get("force"),
+                agent.id,
+            ))
+            gagnant = candidats[0]
+            self._priorite_recolte[plante.id] = gagnant.id
+            for perdant in candidats[1:]:
+                perdant.energie = max(0.0, perdant.energie - 0.35)
+                perdant.emotions.calme = max(0.0, perdant.emotions.calme - 0.01)
+            self.logs.append(
+                f"[T{self.tour}] Compétition pour {plante.id} : Ag.{gagnant.id + 1} prend l'avantage"
+            )
 
     def _fonder_nouveaux_homes(self):
-        """Un explorateur éloigné peut fonder un foyer viable pour sa lignée."""
+        """Un explorateur éloigné fonde une tribu fille avec ses proches alliés."""
         if len(self.tribus) >= 6:
             return
         for agent in self.agents:
@@ -577,12 +701,27 @@ class MondeDynamique2D:
                 signature=agent.signature_sociale(),
                 home=agent.pos,
                 home_mere=tribu_origine.home_mere,
+                tribu_mere_id=tribu_origine.id,
+                generation=tribu_origine.generation + 1,
             )
             self.prochaine_tribu_id += 1
-            tribu_origine.retirer(agent.id)
+            candidats = [
+                membre for membre in self.agents
+                if membre.tribu_id == tribu_origine.id
+                and float(np.linalg.norm(membre.pos - agent.pos)) <= 14.0
+                and membre.est_vivant()
+                and membre.genome.get("cohesion_tribu") >= 0.35
+            ]
+            if agent not in candidats:
+                candidats.insert(0, agent)
             self.tribus.append(nouvelle)
-            nouvelle.accueillir(agent)
-            self.logs.append(f"[T{self.tour}] Fondation du foyer {nouvelle.nom} par l'agent {agent.id + 1}")
+            for membre in candidats:
+                tribu_origine.retirer(membre.id)
+                nouvelle.accueillir(membre)
+            self.logs.append(
+                f"[T{self.tour}] Essaimage : {nouvelle.nom} (G{nouvelle.generation}) "
+                f"se sépare de {tribu_origine.nom} avec {len(candidats)} membre(s)"
+            )
             break
 
     def _mettre_a_jour_reconnaissance_tribale(self):
@@ -667,9 +806,11 @@ class MondeDynamique2D:
 
     def step(self):
         self.tour += 1
+        self._metissages_tour = set()
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
         self.faune.mettre_a_jour(self)
+        self._resoudre_competitions_ressources()
         self._echanger_lexiques()
         for tribu in self.tribus:
             tribu.mettre_a_jour_pression()
@@ -739,7 +880,9 @@ class MondeDynamique2D:
                                     "chemin": list(chemin),
                                     "auteur": ag.id,
                                     "verifie_par": {ag.id},
+                                    "connue_par": {ag.id},
                                 })
+                                ag.rumeurs_connues.add(obj_id)
                                 self.logs.append(f"[T{self.tour}] RUMEUR (Ag.{ag.id}) : '{' '.join(mots_dec)}'")
                     ag.reset_a_home()
                     ag.trajectoire_visuelle = [ag.pos.copy()]
@@ -755,7 +898,11 @@ class MondeDynamique2D:
                         ag.recuperer()
                         if ag.tours_repos >= ag.duree_repos and ag.peut_se_reveiller(self.luminosite()):
                             ag.tours_repos = 0
-                            rumeurs_dispo = [r for r in self.rumeurs if ag.id not in r["verifie_par"]]
+                            rumeurs_dispo = [
+                                r for r in self.rumeurs
+                                if ag.id in r.setdefault("connue_par", {r.get("auteur")})
+                                and ag.id not in r["verifie_par"]
+                            ]
                             proba_verif = 0.80 * ag.emotions.calme
                             if rumeurs_dispo and random.random() < proba_verif:
                                 cible = random.choice(rumeurs_dispo)
