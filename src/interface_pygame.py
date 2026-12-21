@@ -537,12 +537,36 @@ def run_pygame():
             nom_tribu = next((t.nom for t in monde.tribus if t.id == agent.tribu_id), "sans tribu")
             emo = agent.emotions
             parents = "+".join(str(p + 1) for p in agent.parents) or "fondateur"
+            grands_parents = sorted({
+                grand_id
+                for parent_id in agent.parents
+                for parent in [registre.get(parent_id)]
+                if parent is not None
+                for grand_id in parent.parents
+            })
+            fratrie = sorted(
+                autre.id for autre in registre.values()
+                if autre.id != agent.id and set(autre.parents).intersection(agent.parents)
+            )
+            enfants = sorted(
+                autre.id for autre in registre.values() if agent.id in autre.parents
+            )
+            petits_enfants = sorted(
+                petit.id for enfant_id in enfants
+                for petit in registre.values() if enfant_id in petit.parents
+            )
+            def famille(ids):
+                return ", ".join(f"K{identifiant + 1}" for identifiant in ids) if ids else "—"
             return [
                 ("Type", "kiklos"), ("Identifiant", f"Kiklos {agent.id + 1}"),
                 ("Génération", agent.generation), ("Tribu", nom_tribu),
                 ("Mode", agent.mode), ("Énergie", f"{agent.energie:.0f}"),
                 ("Santé", f"{agent.sante:.0f}"), ("Âge", f"{agent.age}/{agent.longevite}"),
                 ("Parents", parents),
+                ("Grands-parents", famille(grands_parents)),
+                ("Fratrie", famille(fratrie)),
+                ("Enfants", famille(enfants)),
+                ("Petits-enfants", famille(petits_enfants)),
                 ("Confiance", f"{emo.confiance:.2f}"), ("Curiosité", f"{emo.curiosite:.2f}"),
                 ("Calme", f"{emo.calme:.2f}"), ("Sociabilité", f"{emo.sociabilite:.2f}"),
                 ("", ""),
