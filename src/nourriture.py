@@ -60,12 +60,13 @@ class Plante:
         self.mettre_a_jour_taille()
         return self.energie - energie_avant
 
-    def recolter(self) -> float:
-        """Récolte le stock disponible et laisse une réserve pour la repousse."""
+    def recolter(self, quantite: float | None = None) -> float:
+        """Récolte une quantité limitée ou tout le stock disponible."""
         disponible = max(0.0, self.energie - ENERGIE_MIN_PLANTE)
-        self.energie = ENERGIE_MIN_PLANTE
+        recolte = disponible if quantite is None else min(disponible, max(0.0, float(quantite)))
+        self.energie -= recolte
         self.mettre_a_jour_taille()
-        return disponible
+        return recolte
 
 
 def generer_plantes(zones, obstacles=(), nb_plantes: int = NB_PLANTES):
