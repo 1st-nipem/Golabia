@@ -24,11 +24,12 @@ from src.constantes import (
 class AnimalFaune:
     """Animal autonome : herbivore mobile ou prédateur opportuniste."""
 
-    def __init__(self, animal_id, pos, espece="herbivore", carnivore=False):
+    def __init__(self, animal_id, pos, espece="herbivore", carnivore=False, habitat_origine_id=None):
         self.id = str(animal_id)
         self.pos = np.asarray(pos, dtype=np.float32)
         self.espece = espece
         self.carnivore = bool(carnivore)
+        self.habitat_origine_id = habitat_origine_id if self.carnivore else None
         self.energie = 75.0 if carnivore else 55.0
         self.sante = 100.0
         self.rayon = 3.2 if carnivore else 2.4
@@ -45,12 +46,24 @@ class AnimalFaune:
         angle = random.uniform(0.0, math.tau)
         return np.asarray([math.cos(angle), math.sin(angle)], dtype=np.float32)
 
+    def _dans_habitat_origine(self, monde):
+        return (
+            self.carnivore
+            and self.habitat_origine_id is not None
+            and monde.zone_at(self.pos).id == self.habitat_origine_id
+        )
+
+    def _vitesse_locale(self, monde):
+        if not self.carnivore:
+            return self.vitesse
+        return self.vitesse * (1.25 if self._dans_habitat_origine(monde) else 0.85)
+
     def _deplacer_vers(self, cible, monde, vitesse=None):
         vecteur = np.asarray(cible, dtype=np.float32) - self.pos
         distance = float(np.linalg.norm(vecteur))
         if distance <= 1e-6:
             return
-        pas = min(distance, self.vitesse if vitesse is None else vitesse)
+        pas = min(distance, self._vitesse_locale(monde) if vitesse is None else vitesse)
         nouvelle = np.clip(self.pos + vecteur / distance * pas, 3.0, WORLD_SIZE - 3.0)
         if monde.position_libre(nouvelle, marge=self.rayon):
             self.pos = nouvelle
@@ -132,7 +145,8 @@ class AnimalFaune:
     def mettre_a_jour(self, monde):
         if self.cooldown_attaque > 0:
             self.cooldown_attaque -= 1
-        self.energie = max(0.0, self.energie - (0.025 if self.carnivore else 0.008))
+        cout_energie = (0.014 if self._dans_habitat_origine(monde) else 0.030) if self.carnivore else 0.008
+        self.energie = max(0.0, self.energie - cout_energie)
 
         if self.carnivore:
             herbivores = [
@@ -172,7 +186,7 @@ class AnimalFaune:
         self.cible_id = None
         if random.random() < 0.035 or np.linalg.norm(self.vel) < 0.1:
             self.vel = self._direction_aleatoire()
-        nouvelle = self.pos + self.vel * self.vitesse
+        nouvelle = self.pos + self.vel * self._vitesse_locale(monde)
         if (nouvelle[0] < 4.0 or nouvelle[0] > WORLD_SIZE - 4.0
                 or nouvelle[1] < 4.0 or nouvelle[1] > WORLD_SIZE - 4.0
                 or not monde.position_libre(nouvelle, marge=self.rayon)):
@@ -211,7 +225,11 @@ class Faune:
                     break
         if position is None:
             return None
-        animal = AnimalFaune(f"FAU_{self.prochain_id}", position, espece, carnivore)
+        zone_origine = monde.zone_at(position).id if carnivore else None
+        animal = AnimalFaune(
+            f"FAU_{self.prochain_id}", position, espece, carnivore,
+            habitat_origine_id=zone_origine,
+        )
         self.prochain_id += 1
         self.animaux.append(animal)
         return animal
