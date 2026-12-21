@@ -454,7 +454,10 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
-                    if rects["play"].collidepoint(event.pos):
+                    if (width - PANEL_WIDTH + 18 <= event.pos[0] < width - 18
+                            and 58 <= event.pos[1] < 88):
+                        vue_panneau = "monde" if event.pos[0] < width - PANEL_WIDTH + 18 + (PANEL_WIDTH - 36) // 2 else "observatoire"
+                    elif rects["play"].collidepoint(event.pos):
                         paused = False
                         status_message = "Simulation en cours"
                     elif rects["pause"].collidepoint(event.pos):
