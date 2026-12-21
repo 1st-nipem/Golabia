@@ -4,7 +4,7 @@ import random
 
 import numpy as np
 
-from src.constantes import HOME_POS, POPULATION_MAX
+from src.constantes import HOME_POS
 from src.monde import Agent, MondeDynamique2D
 
 
@@ -82,16 +82,27 @@ def test_reproduction_requires_energy_age_and_home_resting_state():
     assert world.tenter_reproduction() is None
 
 
-def test_reproduction_obeys_population_cap_and_parent_cooldown():
+def test_reproduction_has_no_artificial_population_cap():
     world = MondeDynamique2D()
-    world.agents = [Agent(i) for i in range(POPULATION_MAX)]
-    world.prochain_agent_id = POPULATION_MAX
+    world.agents = [Agent(i) for i in range(31)]
+    world.prochain_agent_id = 31
     for agent in world.agents:
         _rendre_eligible(agent)
-    assert world.tenter_reproduction() is None
 
-    world.agents = world.agents[:1]
-    world.agents[0].cooldown_reproduction = 10
+    child = world.tenter_reproduction()
+
+    assert child is not None
+    assert len(world.agents) == 32
+    assert child.id == 31
+
+
+def test_reproduction_still_obeys_parent_cooldown():
+    world = MondeDynamique2D()
+    parent = world.agents[0]
+    world.agents = [parent]
+    _rendre_eligible(parent)
+    parent.cooldown_reproduction = 10
+
     assert world.tenter_reproduction() is None
 
 
