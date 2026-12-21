@@ -97,6 +97,7 @@ def run_pygame():
     parametres_edites = dict(monde.parametres_initiaux)
     parametres_hitboxes = {}
     parametres_apply_hitbox = {"rect": None}
+    nom_tribu_en_edition = False
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
         surface.blit(selected_font.render(str(text), True, color), (x, y))
@@ -438,8 +439,14 @@ def run_pygame():
                 cst.blit(valeur_img, (width - 67 - valeur_img.get_width() // 2, py + 3))
                 parametres_hitboxes[cle] = (moins.copy(), plus.copy(), minimum, maximum)
                 py += 24
-            draw_text(cst, f"Tribu fondatrice : {parametres_edites['nom_tribu']}", px + 2, py + 3, MUTED, tiny)
-            py += 24
+            nom_label = "Nom de la tribu (cliquez puis tapez)" if not nom_tribu_en_edition else "Nom (Entrée pour valider)"
+            draw_text(cst, nom_label, px + 2, py, MUTED, tiny)
+            nom_rect = pygame.Rect(px, py + 13, width - 42, 20)
+            pygame.draw.rect(cst, (39, 47, 60), nom_rect, border_radius=3)
+            nom_couleur = TEXT if nom_tribu_en_edition else MUTED
+            draw_text(cst, parametres_edites["nom_tribu"], nom_rect.x + 6, nom_rect.y + 2, nom_couleur, tiny)
+            parametres_apply_hitbox["nom_local"] = nom_rect.copy()
+            py += 38
             appliquer = pygame.Rect(px, py, width - 42, 26)
             pygame.draw.rect(cst, BLUE, appliquer, border_radius=4)
             texte_appliquer = tiny.render("APPLIQUER ET RECOMMENCER", True, TEXT)
@@ -507,6 +514,12 @@ def run_pygame():
                 pygame.Rect(x + moins.x, content_top + moins.y - scroll, moins.width, moins.height),
                 pygame.Rect(x + plus.x, content_top + plus.y - scroll, plus.width, plus.height),
                 minimum, maximum,
+            )
+        nom_local = parametres_apply_hitbox.pop("nom_local", None)
+        if nom_local is not None:
+            parametres_apply_hitbox["nom_rect"] = pygame.Rect(
+                x + nom_local.x, content_top + nom_local.y - scroll,
+                nom_local.width, nom_local.height,
             )
         appliquer_local = parametres_apply_hitbox.pop("local", None)
         if appliquer_local is not None:
@@ -925,7 +938,14 @@ def run_pygame():
             elif event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_SPACE:
+                if nom_tribu_en_edition and vue_panneau == "monde":
+                    if event.key == pygame.K_RETURN:
+                        nom_tribu_en_edition = False
+                    elif event.key == pygame.K_BACKSPACE:
+                        parametres_edites["nom_tribu"] = parametres_edites["nom_tribu"][:-1]
+                    elif event.unicode and event.unicode.isprintable() and len(parametres_edites["nom_tribu"]) < 18:
+                        parametres_edites["nom_tribu"] += event.unicode
+                elif event.key == pygame.K_SPACE:
                     paused = not paused
                 elif event.key == pygame.K_ESCAPE:
                     context_menu = None
@@ -989,6 +1009,9 @@ def run_pygame():
                         largeur_onglet = (PANEL_WIDTH - 36) // 3
                         index_onglet = min(2, (event.pos[0] - (panel_left + 18)) // largeur_onglet)
                         vue_panneau = onglets[index_onglet]
+                    elif (vue_panneau == "monde" and parametres_apply_hitbox.get("nom_rect")
+                          and parametres_apply_hitbox["nom_rect"].collidepoint(event.pos)):
+                        nom_tribu_en_edition = True
                     elif vue_panneau == "monde" and any(
                         moins.collidepoint(event.pos) or plus.collidepoint(event.pos)
                         for moins, plus, _, _ in parametres_hitboxes.values()
