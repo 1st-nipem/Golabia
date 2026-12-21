@@ -10,6 +10,7 @@ from src.constantes import (
     BONUS_DEFENSE_COMBAT,
     COUT_ATTAQUE_RATEE,
     DEGATS_ATTAQUE_RATEE,
+    ENERGIE_MIN_PLANTE,
     GAIN_ENERGIE_PREDATION,
     HOME_POS,
     NB_HERBIVORES,
@@ -70,10 +71,14 @@ class AnimalFaune:
 
     def _manger_plante_proche(self, monde):
         """Un herbivore cherche activement la plante la plus proche et ne prélève qu'une ration."""
-        if not monde.plantes or self.energie >= 98.0:
+        plantes_disponibles = [
+            p for p in monde.plantes
+            if p.energie > ENERGIE_MIN_PLANTE + 1.0
+        ]
+        if not plantes_disponibles or self.energie >= 98.0:
             return False
         plante = min(
-            monde.plantes,
+            plantes_disponibles,
             key=lambda p: float(np.linalg.norm(p.pos - self.pos)),
         )
         distance = float(np.linalg.norm(plante.pos - self.pos))
@@ -109,7 +114,7 @@ class AnimalFaune:
             return
         if self.cooldown_attaque > 0:
             return
-        puissance = self.taille * 0.9
+        puissance = self.taille * 1.6 + cible.genome.get("force") * 0.8
         defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
         if puissance > defense:
             degats = 7.0 * (1.0 - 0.55 * cible.genome.get("defense"))
@@ -148,8 +153,7 @@ class AnimalFaune:
             # Il commence à poursuivre avant l'épuisement, puis attaque au contact.
             vivants = [agent for agent in monde.agents if agent.est_vivant()]
             cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
-            if (cible is not None and self.energie < 85.0
-                    and float(np.linalg.norm(cible.pos - self.pos)) < 60.0):
+            if cible is not None and self.energie < 95.0:
                 self.cible_id = str(cible.id)
                 self._attaquer_agent(cible, monde)
                 return
