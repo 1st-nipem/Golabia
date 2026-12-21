@@ -15,8 +15,10 @@ class Tribu:
     """Groupe stable reconnaissable par son emblème, son territoire et son lexique."""
 
     def __init__(self, tribu_id, nom=None, couleur=(150, 150, 150), signature=(0.5, 0.5, 0.5),
-                 home=None, home_mere=None):
+                 home=None, home_mere=None, tribu_mere_id=None, generation=0):
         self.id = int(tribu_id)
+        self.tribu_mere_id = None if tribu_mere_id is None else int(tribu_mere_id)
+        self.generation = max(0, int(generation))
         self.nom = str(nom) if nom else self.generer_nom(self.id)
         self.couleur = tuple(int(max(0, min(255, c))) for c in couleur)
         self.signature = tuple(float(v) for v in signature)
