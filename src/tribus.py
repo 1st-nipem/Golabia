@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import math
+import random
 
 import numpy as np
 
 from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU, SEUIL_DENSITE_TRIBU
 
 
-_SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa")
+_SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa", "lu", "me", "vi", "so", "na", "re", "zu", "fa")
 
 
 class Tribu:
@@ -27,18 +28,16 @@ class Tribu:
             home_mere if home_mere is not None else self.home, dtype=np.float32
         ).copy()
         self.membres = set()
+        self.membres_historiques = set()
         self.lexique = {}
         self.lexique_partage = self.lexique
         self.capacite = CAPACITE_TRIBU
         self.pression_surpopulation = 0.0
 
     @staticmethod
-    def generer_nom(tribu_id):
-        """Nom déterministe en syllabes, indépendant du génome des membres."""
-        value = int(tribu_id) * 7919 + 104729
-        first = _SYLLABES[value % len(_SYLLABES)]
-        second = _SYLLABES[(value // len(_SYLLABES) + int(tribu_id) * 3) % len(_SYLLABES)]
-        return (first + second).capitalize()
+    def generer_nom(tribu_id=None):
+        """Génère un nom aléatoire composé de trois syllabes."""
+        return "".join(random.choices(_SYLLABES, k=3)).capitalize()
 
     def reconnait(self, signature, seuil=0.48):
         if len(signature) != len(self.signature):
@@ -48,6 +47,7 @@ class Tribu:
 
     def accueillir(self, agent):
         self.membres.add(agent.id)
+        self.membres_historiques.add(agent.id)
         agent.tribu_id = self.id
         agent.home_pos = self.home.copy()
 
