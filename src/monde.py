@@ -186,6 +186,8 @@ class MondeDynamique2D:
             for agent in membres:
                 self.tribus[-1].accueillir(agent)
         self.prochaine_tribu_id = len(self.tribus)
+        # Registre permanent : contrairement à self.agents, il conserve aussi les Kiklos morts.
+        self.registre_agents = {agent.id: agent for agent in self.agents}
         self.rumeurs = []
         self._priorite_recolte = {}
         self._metissages_tour = set()
@@ -276,6 +278,7 @@ class MondeDynamique2D:
         )
         self.prochain_agent_id += 1
         self.agents.append(enfant)
+        self.registre_agents[enfant.id] = enfant
         tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
         tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
         tribu.accueillir(enfant)
