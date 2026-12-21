@@ -175,7 +175,7 @@ class MondeDynamique2D:
         self.mode_couleurs = mode_couleurs
         self.tour = 0
         self.zones = generer_zones()
-        self.obstacles = generer_obstacles(self.zones, nb_total=3)
+        self.obstacles = generer_obstacles(self.zones, nb_total=NB_OBSTACLES_INITIAUX)
         self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=3)
         self.prochain_id_plante = len(self.plantes) + 1
         # Les animaux sont introduits manuellement depuis le menu contextuel.
