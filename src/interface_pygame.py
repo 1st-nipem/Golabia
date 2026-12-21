@@ -818,13 +818,21 @@ def run_pygame():
             mx, my = context_menu.topleft
             pygame.draw.rect(screen, (35, 42, 55), context_menu, border_radius=6)
             pygame.draw.rect(screen, (95, 108, 128), context_menu, 1, border_radius=6)
-            draw_text(screen, "CARACTERISTIQUES DE L'OBJET", mx + 10, my + 8, TEXT, tiny)
-            rows = [("Forme", "forme"), ("Couleur", "couleur"), ("Taille", "taille"), ("Mouvement", "mouvement"), ("Déplacement", "deplacement")]
-            for idx, (label, key) in enumerate(rows):
-                draw_text(screen, f"{label} : {creation_choices[key]}", mx + 10, my + 31 + idx * 25, TEXT, tiny)
-            pygame.draw.line(screen, (95, 108, 128), (mx + 8, my + 157), (mx + context_menu.width - 8, my + 157), 1)
-            draw_text(screen, "Créer l'objet", mx + 10, my + 165, GREEN, small)
-            draw_text(screen, "Supprimer sélection", mx + 10, my + 194, TEXT if selected_id else MUTED, tiny)
+            draw_text(screen, "AJOUTER UN ELEMENT", mx + 10, my + 8, TEXT, tiny)
+            actions = (
+                ("Ajouter une plante", GREEN),
+                ("Ajouter un herbivore", GREEN),
+                ("Ajouter un prédateur", ORANGE),
+                ("Ajouter un obstacle", ORANGE),
+                ("Créer un objet", BLUE),
+            )
+            for idx, (label, color) in enumerate(actions):
+                row = pygame.Rect(mx + 7, my + 27 + idx * 27, context_menu.width - 14, 24)
+                pygame.draw.rect(screen, (48, 58, 73), row, border_radius=4)
+                draw_text(screen, label, mx + 14, my + 31 + idx * 27, color, tiny)
+            pygame.draw.line(screen, (95, 108, 128), (mx + 8, my + 166), (mx + context_menu.width - 8, my + 166), 1)
+            draw_text(screen, "Supprimer l'objet sélectionné", mx + 10, my + 174,
+                      TEXT if selected_id else MUTED, tiny)
         pygame.display.flip()
 
     while running:
@@ -852,26 +860,47 @@ def run_pygame():
                 if event.button == 1:
                     if context_menu and context_menu.collidepoint(event.pos):
                         choice = event.pos[1] - context_menu.y
-                        rows = [
-                            ("forme", ("rond", "carre", "triangle")),
-                            ("couleur", ("rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude")),
-                            ("taille", ("petit", "grand")),
-                            ("mouvement", ("statique", "oscille", "vibre")),
-                            ("deplacement", ("immobile", "lent", "rapide")),
-                        ]
-                        if 27 <= choice < 152:
-                            row_index = min(4, (choice - 27) // 25)
-                            key, options = rows[row_index]
-                            current = options.index(creation_choices[key]) if creation_choices[key] in options else 0
-                            creation_choices[key] = options[(current + 1) % len(options)]
-                        elif 157 <= choice < 191 and context_world_pos is not None:
+                        if context_world_pos is not None and 27 <= choice < 162:
                             wx, wy = context_world_pos
-                            monde.ajouter_objet(pos=(wx, wy), attributs=creation_choices.copy())
-                            status_message = "Objet créé avec les caractéristiques choisies"
+                            action = min(4, (choice - 27) // 27)
+                            nouvel_element = None
+                            if action == 0:
+                                nouvel_element = monde.ajouter_plante((wx, wy))
+                                type_selection = "plante"
+                                libelle = "Plante"
+                            elif action == 1:
+                                nouvel_element = monde.faune.ajouter_herbivore(monde, (wx, wy))
+                                type_selection = "animal"
+                                libelle = "Herbivore"
+                            elif action == 2:
+                                nouvel_element = monde.faune.ajouter_predateur(monde, (wx, wy))
+                                type_selection = "animal"
+                                libelle = "Prédateur"
+                            elif action == 3:
+                                nouvel_element = monde.ajouter_obstacle((wx, wy))
+                                type_selection = "obstacle"
+                                libelle = "Obstacle"
+                            else:
+                                nouvel_element = monde.ajouter_objet(
+                                    pos=(wx, wy), attributs=creation_choices.copy()
+                                )
+                                type_selection = "objet"
+                                libelle = "Objet"
+                            if nouvel_element is not None:
+                                identifiant = (
+                                    nouvel_element if type_selection == "objet"
+                                    else nouvel_element.id
+                                )
+                                selection = (type_selection, identifiant)
+                                selected_id = identifiant if type_selection == "objet" else None
+                                status_message = f"{libelle} ajouté et sélectionné"
+                            else:
+                                status_message = "Emplacement indisponible : élément non ajouté"
                             context_menu = None
-                        elif choice >= 191 and selected_id:
+                        elif choice >= 166 and selected_id:
                             monde.supprimer_objet(selected_id)
                             selected_id = None
+                            selection = None
                             status_message = "Objet supprimé"
                             context_menu = None
                         continue
@@ -932,7 +961,7 @@ def run_pygame():
                     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
                     menu_x = min(event.pos[0], width - 285)
                     menu_y = min(event.pos[1], height - BOTTOM_HEIGHT - 230)
-                    context_menu = pygame.Rect(max(5, menu_x), max(5, menu_y), 270, 225)
+                    context_menu = pygame.Rect(max(5, menu_x), max(5, menu_y), 250, 205)
             elif event.type == pygame.MOUSEBUTTONUP:
                 drag_scrollbar = False
             elif event.type == pygame.MOUSEMOTION and drag_scrollbar:
