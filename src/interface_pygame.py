@@ -397,6 +397,7 @@ def run_pygame():
             stats = [
                 ("Tour", monde.tour),
                 ("Kiklos vivants", monde.compter_kiklos_vivants()),
+                ("Kiklos créés", monde.compter_kiklos_total()),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
                 ("Objets", len(monde.objets)),
                 ("Plantes", len(monde.plantes)),
