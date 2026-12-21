@@ -567,21 +567,21 @@ class MondeDynamique2D:
                     continue
                 if float(np.linalg.norm(premier.pos - second.pos)) > DISTANCE_RENCONTRE_INTERTRIBALE:
                     continue
-                if premier.tribu_id == second.tribu_id:
-                    continue
-                tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
-                tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
-                if tribu_a and tribu_b:
-                    avant_a = sum(len(v) for v in tribu_a.lexique.values())
-                    avant_b = sum(len(v) for v in tribu_b.lexique.values())
-                    tribu_a.partager_avec(tribu_b)
-                    tribu_b.partager_avec(tribu_a)
-                    apres_a = sum(len(v) for v in tribu_a.lexique.values())
-                    apres_b = sum(len(v) for v in tribu_b.lexique.values())
-                    if apres_a > avant_a or apres_b > avant_b:
-                        self.logs.append(
-                            f"[T{self.tour}] Rencontre culturelle : {tribu_a.nom} ↔ {tribu_b.nom}"
-                        )
+                intertribale = premier.tribu_id != second.tribu_id
+                if intertribale:
+                    tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
+                    tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
+                    if tribu_a and tribu_b:
+                        avant_a = sum(len(v) for v in tribu_a.lexique.values())
+                        avant_b = sum(len(v) for v in tribu_b.lexique.values())
+                        tribu_a.partager_avec(tribu_b)
+                        tribu_b.partager_avec(tribu_a)
+                        apres_a = sum(len(v) for v in tribu_a.lexique.values())
+                        apres_b = sum(len(v) for v in tribu_b.lexique.values())
+                        if apres_a > avant_a or apres_b > avant_b:
+                            self.logs.append(
+                                f"[T{self.tour}] Rencontre culturelle : {tribu_a.nom} ↔ {tribu_b.nom}"
+                            )
                 for rumeur in self.rumeurs:
                     connus = rumeur.setdefault("connue_par", {rumeur.get("auteur")})
                     if premier.id in connus and second.id not in connus:
@@ -598,7 +598,8 @@ class MondeDynamique2D:
                         )
                 premier.emotions.sociabilite = min(1.0, premier.emotions.sociabilite + 0.002)
                 second.emotions.sociabilite = min(1.0, second.emotions.sociabilite + 0.002)
-                self._tenter_metissage_intertribal(premier, second)
+                if intertribale:
+                    self._tenter_metissage_intertribal(premier, second)
 
     def _tenter_metissage_intertribal(self, parent_a, parent_b):
         """Une rencontre fertile peut produire une descendance issue de deux tribus."""
