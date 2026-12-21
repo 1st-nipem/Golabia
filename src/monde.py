@@ -230,7 +230,7 @@ class MondeDynamique2D:
 
     def tenter_reproduction(self):
         """Crée au plus un enfant par tour, par croisement ou mutation asexuée."""
-        if len(self.agents) >= POPULATION_MAX:
+        if POPULATION_MAX is not None and len(self.agents) >= POPULATION_MAX:
             return None
 
         eligibles = [
@@ -673,7 +673,7 @@ class MondeDynamique2D:
     def _tenter_metissage_intertribal(self, parent_a, parent_b):
         """Une rencontre fertile peut produire une descendance issue de deux tribus."""
         paire = tuple(sorted((parent_a.id, parent_b.id)))
-        if paire in self._metissages_tour or len(self.agents) >= POPULATION_MAX:
+        if paire in self._metissages_tour or (POPULATION_MAX is not None and len(self.agents) >= POPULATION_MAX):
             return None
         if parent_a.tribu_id == parent_b.tribu_id:
             return None
@@ -746,11 +746,11 @@ class MondeDynamique2D:
             )
 
     def _fonder_nouveaux_homes(self):
-        """Un explorateur éloigné fonde une tribu fille avec plusieurs alliés."""
+        """Déclenche une fondation dès qu'un petit groupe explore un territoire viable."""
         if len(self.tribus) >= 6 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
             return
         for agent in self.agents:
-            if agent.mode != "EXPLORE":
+            if not agent.est_vivant() or agent.mode not in ("EXPLORE", "RETOUR"):
                 continue
             tribu_origine = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu_origine is None:
@@ -769,13 +769,14 @@ class MondeDynamique2D:
             candidats = [
                 membre for membre in self.agents
                 if membre.tribu_id == tribu_origine.id
-                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
                 and membre.est_vivant()
-                and membre.genome.get("cohesion_tribu") >= 0.35
+                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
+                and membre.genome.get("cohesion_tribu") >= 0.20
             ]
             if agent not in candidats:
-                candidats.insert(0, agent)
-            # Une fondation solitaire ne suffit plus : il faut au moins deux Kiklos.
+                candidats.append(agent)
+            # Une colonie doit comporter au moins deux Kiklos, mais les alliés
+            # peuvent être en exploration ou déjà sur leur trajet de retour.
             if len(candidats) < 2:
                 continue
             nouvelle = Tribu(

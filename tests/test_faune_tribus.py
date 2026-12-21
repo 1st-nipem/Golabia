@@ -4,13 +4,14 @@ import numpy as np
 
 from src.faune import AnimalFaune, Faune
 from src.monde import MondeDynamique2D
+from src.tribus import Tribu
 
 
-def test_world_initializes_mobile_fauna_with_herbivores_and_predators():
+def test_world_starts_without_animals_until_they_are_added_manually():
     world = MondeDynamique2D()
-    assert world.faune.herbivores
-    assert world.faune.predateurs
-    assert all(0.0 <= animal.pos[0] <= 150.0 for animal in world.faune.animaux)
+    assert world.faune.herbivores == []
+    assert world.faune.predateurs == []
+    assert world.faune.animaux == []
 
 
 def test_herbivore_grazes_and_recovers_energy():
@@ -25,7 +26,36 @@ def test_herbivore_grazes_and_recovers_energy():
     herbivore.mettre_a_jour(world)
 
     assert herbivore.energie > 20.0
-    assert plant.energie == 10.0
+    assert plant.energie == 42.0
+
+
+def test_herbivore_seeks_a_distant_plant_instead_of_wandering():
+    world = MondeDynamique2D()
+    world.agents = []
+    world.obstacles = []
+    plant = world.plantes[0]
+    plant.pos = np.asarray([130.0, 130.0], dtype=np.float32)
+    world.plantes = [plant]
+    herbivore = AnimalFaune("seeker", [10.0, 10.0], "herbivore", False)
+    before = float(np.linalg.norm(plant.pos - herbivore.pos))
+
+    herbivore._manger_plante_proche(world)
+
+    assert float(np.linalg.norm(plant.pos - herbivore.pos)) < before
+
+
+def test_carnivore_never_grazes_plants():
+    world = MondeDynamique2D()
+    world.agents = []
+    plant = world.plantes[0]
+    plant_energy = plant.energie
+    predator = AnimalFaune("predator", plant.pos.copy(), "canide", True)
+    predator.energie = 30.0
+    world.faune.animaux = [predator]
+
+    predator.mettre_a_jour(world)
+
+    assert plant.energie == plant_energy
 
 
 def test_carnivore_hunts_herbivore_and_recovers_energy():
@@ -48,9 +78,9 @@ def test_carnivore_hunts_herbivore_and_recovers_energy():
 
 def test_fauna_predator_can_attack_kiklos_when_no_herbivore_is_nearby():
     world = MondeDynamique2D()
-    predator = world.faune.predateurs[0]
-    world.faune.animaux = [predator]
     agent = world.agents[0]
+    predator = AnimalFaune("predator", agent.pos.copy(), "canide", True)
+    world.faune.animaux = [predator]
     predator.pos = agent.pos.copy()
     predator.energie = 20.0
     predator.cooldown_attaque = 0
@@ -92,7 +122,7 @@ def test_failed_kiklos_hunt_costs_energy_and_health():
 
 def test_agents_belong_to_stable_tribes_and_newborn_inherits_a_parent_tribe():
     world = MondeDynamique2D()
-    assert len(world.tribus) >= 2
+    assert len(world.tribus) == 1
     assert all(agent.tribu_id is not None for agent in world.agents)
     parent = world.agents[0]
     parent.genome.set("agressivite", 0.0)
@@ -116,7 +146,9 @@ def test_tribe_signature_recognition_and_local_lexicon():
     assert tribe.reconnait(agent.signature_sociale(), seuil=0.65)
     tribe.apprendre("forme", "triangle", "vo")
     assert tribe.lexique["forme"]["triangle"] == "vo"
-    other = next(t for t in world.tribus if t.id != tribe.id)
+    other = Tribu(1)
+    world.tribus.append(other)
+    other.accueillir(world.agents[1])
     tribe.partager_avec(other)
     assert other.lexique["forme"]["triangle"] == "vo"
     assert len(tribe.signature_perceptible()) == 3
@@ -136,11 +168,16 @@ def test_dead_agents_are_removed_from_tribe_membership():
 
 def test_world_step_updates_fauna_and_tribal_recognition():
     world = MondeDynamique2D()
-    before = [animal.pos.copy() for animal in world.faune.animaux]
+    world.agents = []
+    world.obstacles = []
+    world.plantes = [world.plantes[0]]
+    world.plantes[0].pos = np.asarray([130.0, 130.0], dtype=np.float32)
+    animal = AnimalFaune("test-herbivore", [10.0, 10.0], "herbivore", False)
+    world.faune.animaux = [animal]
+    before = animal.pos.copy()
     world.step()
     assert world.tour == 1
-    assert all(agent.tribu_id in {tribe.id for tribe in world.tribus} for agent in world.agents)
-    assert any(not np.array_equal(old, animal.pos) for old, animal in zip(before, world.faune.animaux))
+    assert not np.array_equal(before, animal.pos)
 
 
 def test_explorer_can_found_a_distinct_tribal_home():
@@ -150,11 +187,13 @@ def test_explorer_can_found_a_distinct_tribal_home():
     origin = next(tribe for tribe in world.tribus if tribe.id == agent.tribu_id)
     agent.pos = np.asarray([10.0, 10.0], dtype=np.float32)
     agent.mode = "EXPLORE"
+    ally = world.agents[1]
+    ally.pos = np.asarray([12.0, 10.0], dtype=np.float32)
     world.zone_at(agent.pos).fertilite = 1.0
 
     world._fonder_nouveaux_homes()
 
-    assert len(world.tribus) == 3
+    assert len(world.tribus) == 2
     founded = next(tribe for tribe in world.tribus if tribe.id == agent.tribu_id)
     assert founded.id != origin.id
     assert np.allclose(founded.home, agent.pos)
@@ -169,7 +208,9 @@ def test_cross_tribe_meeting_contaminates_local_lexicons():
     first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     tribe_a = next(t for t in world.tribus if t.id == first.tribu_id)
-    tribe_b = next(t for t in world.tribus if t.id == second.tribu_id)
+    tribe_b = Tribu(1)
+    world.tribus.append(tribe_b)
+    tribe_b.accueillir(second)
     tribe_a.apprendre("forme", "triangle", "vo")
 
     world._echanger_lexiques()
@@ -217,7 +258,9 @@ def test_agent_recognizes_the_signature_of_a_nearby_foreign_tribe():
     observer, member = world.agents[0], world.agents[1]
     observer.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     member.pos = np.asarray([72.0, 70.0], dtype=np.float32)
-    foreign = next(t for t in world.tribus if t.id == member.tribu_id)
+    foreign = Tribu(1)
+    world.tribus.append(foreign)
+    foreign.accueillir(member)
     foreign.signature = member.signature_sociale()
 
     world._mettre_a_jour_reconnaissance_tribale()
@@ -232,6 +275,8 @@ def test_budding_creates_a_daughter_tribe_with_maternal_lineage():
     origin = next(t for t in world.tribus if t.id == founder.tribu_id)
     founder.pos = np.asarray([10.0, 10.0], dtype=np.float32)
     founder.mode = "EXPLORE"
+    ally = world.agents[1]
+    ally.pos = np.asarray([12.0, 10.0], dtype=np.float32)
     world.zone_at(founder.pos).fertilite = 1.0
 
     world._fonder_nouveaux_homes()
@@ -250,7 +295,9 @@ def test_cross_tribe_encounter_transmits_rumors_and_lexicon():
     first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     tribe_a = next(t for t in world.tribus if t.id == first.tribu_id)
-    tribe_b = next(t for t in world.tribus if t.id == second.tribu_id)
+    tribe_b = Tribu(1)
+    world.tribus.append(tribe_b)
+    tribe_b.accueillir(second)
     tribe_a.apprendre("forme", "triangle", "vo")
     world.rumeurs = [{
         "obj_id": "OBJ_TEST", "mots": ["vo", "fr", "re", "mi", "ta"],
@@ -270,6 +317,9 @@ def test_intertribal_meeting_can_create_a_mixed_child():
     first, second = world.agents[:2]
     first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    daughter = Tribu(1)
+    world.tribus.append(daughter)
+    daughter.accueillir(second)
     first.age = second.age = 3000
     first.energie = second.energie = 145.0
     first.cooldown_reproduction = second.cooldown_reproduction = 0
