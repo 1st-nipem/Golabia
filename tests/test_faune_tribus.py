@@ -223,3 +223,108 @@ def test_agent_recognizes_the_signature_of_a_nearby_foreign_tribe():
     world._mettre_a_jour_reconnaissance_tribale()
 
     assert foreign.id in observer.tribus_reconnues
+
+
+def test_budding_creates_a_daughter_tribe_with_maternal_lineage():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    founder = world.agents[0]
+    origin = next(t for t in world.tribus if t.id == founder.tribu_id)
+    founder.pos = np.asarray([10.0, 10.0], dtype=np.float32)
+    founder.mode = "EXPLORE"
+    world.zone_at(founder.pos).fertilite = 1.0
+
+    world._fonder_nouveaux_homes()
+
+    daughter = next(t for t in world.tribus if t.id == founder.tribu_id)
+    assert daughter.id != origin.id
+    assert daughter.tribu_mere_id == origin.id
+    assert daughter.generation == origin.generation + 1
+    assert np.allclose(daughter.home_mere, origin.home_mere)
+    assert founder.id in daughter.membres
+
+
+def test_cross_tribe_encounter_transmits_rumors_and_lexicon():
+    world = MondeDynamique2D()
+    first, second = world.agents[:2]
+    first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
+    second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    tribe_a = next(t for t in world.tribus if t.id == first.tribu_id)
+    tribe_b = next(t for t in world.tribus if t.id == second.tribu_id)
+    tribe_a.apprendre("forme", "triangle", "vo")
+    world.rumeurs = [{
+        "obj_id": "OBJ_TEST", "mots": ["vo", "fr", "re", "mi", "ta"],
+        "auteur": first.id, "verifie_par": {first.id},
+        "connue_par": {first.id}, "capteur": [0.0] * 8, "chemin": [],
+    }]
+
+    world._echanger_lexiques()
+
+    assert tribe_b.lexique["forme"]["triangle"] == "vo"
+    assert second.id in world.rumeurs[0]["connue_par"]
+    assert "OBJ_TEST" in second.rumeurs_connues
+
+
+def test_intertribal_meeting_can_create_a_mixed_child():
+    world = MondeDynamique2D()
+    first, second = world.agents[:2]
+    first.pos = np.asarray([70.0, 70.0], dtype=np.float32)
+    second.pos = np.asarray([72.0, 70.0], dtype=np.float32)
+    first.age = second.age = 3000
+    first.energie = second.energie = 145.0
+    first.cooldown_reproduction = second.cooldown_reproduction = 0
+    first.genome.set("sociabilite", 1.0)
+    second.genome.set("sociabilite", 1.0)
+    count_before = len(world.agents)
+
+    child = world._tenter_metissage_intertribal(first, second)
+
+    assert child is not None
+    assert len(world.agents) == count_before + 1
+    assert set(child.parents) == {first.id, second.id}
+    assert child.generation == 1
+    assert first.cooldown_reproduction > 0
+    assert second.cooldown_reproduction > 0
+
+
+def test_resource_competition_selects_one_harvester():
+    world = MondeDynamique2D()
+    first, second = world.agents[:2]
+    plant = world.plantes[0]
+    first.pos = plant.pos.copy()
+    second.pos = plant.pos.copy()
+    first.energie = 30.0
+    second.energie = 60.0
+    world._resoudre_competitions_ressources()
+
+    winner_id = world._priorite_recolte[plant.id]
+    winner = first if first.id == winner_id else second
+    loser = second if winner is first else first
+    plant.energie = 50.0
+    plant.mettre_a_jour_taille()
+    loser_energy = loser.energie
+
+    assert world.recolter_plante(loser, plant) == 0.0
+    assert world.recolter_plante(winner, plant) > 0.0
+    assert loser.energie <= loser_energy
+
+
+def test_reproduction_prefers_cross_tribe_pair_when_available():
+    world = MondeDynamique2D()
+    first, second, third = world.agents[:3]
+    world.agents = [first, second, third]
+    first.tribu_id = 1
+    second.tribu_id = 1
+    third.tribu_id = 0
+    for agent in world.agents:
+        agent.pos = agent.home_pos.copy()
+        agent.mode = "REPOS"
+        agent.age = 3000
+        agent.energie = 145.0
+        agent.cooldown_reproduction = 0
+        agent.genome.set("sociabilite", 1.0)
+
+    child = world.tenter_reproduction()
+
+    assert child is not None
+    assert set(child.parents) == {first.id, third.id}

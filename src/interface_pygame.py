@@ -267,7 +267,7 @@ def run_pygame():
             rayon_home = max(5, int(HOME_RADIUS * scale))
             pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
-            nom_home = tiny.render(tribu.nom, True, (25, 30, 40))
+            nom_home = tiny.render(f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
             screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
