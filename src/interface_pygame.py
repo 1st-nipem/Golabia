@@ -395,6 +395,7 @@ def run_pygame():
             py += 24
             stats = [
                 ("Tour", monde.tour),
+                ("Carte", f"{WORLD_SIZE:g} × {WORLD_SIZE:g}"),
                 ("Kiklos vivants", monde.compter_kiklos_vivants()),
                 ("Kiklos créés", monde.compter_kiklos_total()),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
