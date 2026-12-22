@@ -789,6 +789,7 @@ def run_pygame():
         surface.blit(fleche_bas, (down.x + 1, down.y))
 
     def draw():
+        nonlocal creation_field_rects, creation_buttons
         width, height = screen.get_size()
         screen.fill(BACKGROUND)
         map_rect = map_rect_for(width, height)
@@ -1053,11 +1054,13 @@ def run_pygame():
                                         "deplacement": ["immobile", "lent", "rapide"],
                                         "type": ["rocher", "eau"],
                                     }[field_key]
-                                    values[field_key] = choices[(choices.index(values[field_key]) + 1) % len(choices)]
+                                    values[field_key] = choices[(choices.index(values[field_key]) + (-1 if event.pos[0] < field_rect.centerx else 1)) % len(choices)]
                                 else:
                                     step = 1.0 if field_key in ("fondateurs", "rayon_home", "rayon") else 0.1
                                     maximum = 20 if field_key == "fondateurs" else (40 if field_key in ("rayon_home", "rayon") else 150)
-                                    values[field_key] = min(maximum, float(values[field_key]) + step)
+                                    direction = -1 if event.pos[0] < field_rect.centerx else 1
+                                    minimum = 2 if field_key == "fondateurs" else (4 if field_key in ("rayon_home", "rayon") else 0)
+                                    values[field_key] = max(minimum, min(maximum, float(values[field_key]) + direction * step))
                                 break
                         continue
                     if context_menu and context_menu.collidepoint(event.pos):
@@ -1080,22 +1083,6 @@ def run_pygame():
                             }
                             context_menu = None
                             continue
-                            if nouvel_element is not None:
-                                if type_selection == "tribu":
-                                    selection = None
-                                    selected_id = None
-                                    status_message = f"Tribu {nouvel_element.nom} créée"
-                                else:
-                                    identifiant = (
-                                        nouvel_element if type_selection == "objet"
-                                        else nouvel_element.id
-                                    )
-                                    selection = (type_selection, identifiant)
-                                    selected_id = identifiant if type_selection == "objet" else None
-                                    status_message = f"{libelle} ajouté et sélectionné"
-                            else:
-                                status_message = "Emplacement indisponible : élément non ajouté"
-                            context_menu = None
                         elif choice >= 193 and selected_id:
                             monde.supprimer_objet(selected_id)
                             selected_id = None
