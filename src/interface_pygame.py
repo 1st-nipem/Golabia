@@ -82,6 +82,9 @@ def run_pygame():
     selected_id = None
     context_menu = None
     context_world_pos = None
+    creation_dialog = None
+    creation_field_rects = []
+    creation_buttons = {}
     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
     status_message = "Simulation en cours"
     vue_panneau = "monde"
@@ -817,7 +820,7 @@ def run_pygame():
             home = world_to_screen(tribu.home, inner)
             rayon_territoire = max(8, int(RAYON_TERRITOIRE_TRIBU * scale))
             pygame.draw.circle(screen, tribu.couleur, home, rayon_territoire, 1)
-            rayon_home = max(5, int(HOME_RADIUS * scale))
+            rayon_home = max(5, int(tribu.home_radius * scale))
             pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
             nom_home = tiny.render(f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
@@ -923,6 +926,36 @@ def run_pygame():
             pygame.draw.line(screen, (95, 108, 128), (mx + 8, my + 193), (mx + context_menu.width - 8, my + 193), 1)
             draw_text(screen, "Supprimer l'objet sélectionné", mx + 10, my + 201,
                       TEXT if selected_id else MUTED, tiny)
+        if creation_dialog:
+            overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+            overlay.fill((5, 8, 14, 175))
+            screen.blit(overlay, (0, 0))
+            dialog = pygame.Rect(0, 0, 430, 390)
+            dialog.center = (width // 2, height // 2)
+            pygame.draw.rect(screen, (35, 42, 55), dialog, border_radius=10)
+            pygame.draw.rect(screen, (115, 130, 152), dialog, 2, border_radius=10)
+            titre = title_font.render("CONFIGURATION — " + creation_dialog["label"], True, TEXT)
+            screen.blit(titre, (dialog.x + 18, dialog.y + 14))
+            creation_field_rects = []
+            for index, (key, value) in enumerate(creation_dialog["values"].items()):
+                y = dialog.y + 58 + index * 42
+                row = pygame.Rect(dialog.x + 16, y, dialog.width - 32, 34)
+                pygame.draw.rect(screen, (48, 58, 73), row, border_radius=5)
+                label = tiny.render(key.replace("_", " ").capitalize(), True, TEXT)
+                screen.blit(label, (row.x + 10, row.y + 9))
+                shown = str(value)
+                value_surface = small.render(shown, True, (160, 205, 255))
+                screen.blit(value_surface, (row.right - value_surface.get_width() - 34, row.y + 7))
+                creation_field_rects.append((row, key))
+            by = dialog.bottom - 48
+            creation_buttons = {
+                "create": pygame.Rect(dialog.right - 190, by, 172, 34),
+                "cancel": pygame.Rect(dialog.x + 18, by, 125, 34),
+            }
+            pygame.draw.rect(screen, RED, creation_buttons["cancel"], border_radius=5)
+            pygame.draw.rect(screen, GREEN, creation_buttons["create"], border_radius=5)
+            draw_text(screen, "Cancel", creation_buttons["cancel"].x + 38, by + 8, TEXT, tiny)
+            draw_text(screen, "Create", creation_buttons["create"].x + 58, by + 8, TEXT, tiny)
         pygame.display.flip()
 
     while running:
@@ -949,6 +982,7 @@ def run_pygame():
                     paused = not paused
                 elif event.key == pygame.K_ESCAPE:
                     context_menu = None
+                    creation_dialog = None
                 elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
                     speed = min(8.0, speed * 2)
                 elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
@@ -960,33 +994,21 @@ def run_pygame():
                         if context_world_pos is not None and 27 <= choice < 189:
                             wx, wy = context_world_pos
                             action = min(5, (choice - 27) // 27)
-                            nouvel_element = None
-                            if action == 0:
-                                nouvel_element = monde.ajouter_plante((wx, wy))
-                                type_selection = "plante"
-                                libelle = "Plante"
-                            elif action == 1:
-                                nouvel_element = monde.faune.ajouter_herbivore(monde, (wx, wy))
-                                type_selection = "animal"
-                                libelle = "Herbivore"
-                            elif action == 2:
-                                nouvel_element = monde.faune.ajouter_predateur(monde, (wx, wy))
-                                type_selection = "animal"
-                                libelle = "Prédateur"
-                            elif action == 3:
-                                nouvel_element = monde.ajouter_obstacle((wx, wy))
-                                type_selection = "obstacle"
-                                libelle = "Obstacle"
-                            elif action == 4:
-                                nouvel_element = monde.ajouter_objet(
-                                    pos=(wx, wy), attributs=creation_choices.copy()
-                                )
-                                type_selection = "objet"
-                                libelle = "Objet"
-                            else:
-                                nouvel_element = monde.ajouter_nouvelle_tribu((wx, wy))
-                                type_selection = "tribu"
-                                libelle = "Tribu"
+                            configurations = [
+                                ("Plante", "plante", {"energie": 100.0, "croissance": 0.45}),
+                                ("Herbivore", "herbivore", {"energie": 100.0, "sante": 100.0}),
+                                ("Prédateur", "predateur", {"energie": 100.0, "sante": 100.0}),
+                                ("Obstacle", "obstacle", {"rayon": 6.0, "type": "rocher"}),
+                                ("Objet", "objet", creation_choices.copy()),
+                                ("Tribu", "tribu", {"fondateurs": 3, "rayon_home": 18.0}),
+                            ]
+                            label_dialog, kind_dialog, values_dialog = configurations[action]
+                            creation_dialog = {
+                                "label": label_dialog, "kind": kind_dialog,
+                                "pos": (wx, wy), "values": values_dialog,
+                            }
+                            context_menu = None
+                            continue
                             if nouvel_element is not None:
                                 if type_selection == "tribu":
                                     selection = None
@@ -1094,6 +1116,7 @@ def run_pygame():
                     creation_choices = {"forme": "rond", "couleur": "bleu_cobalt", "taille": "petit", "mouvement": "statique", "deplacement": "immobile"}
                     menu_x = min(event.pos[0], width - 285)
                     menu_y = min(event.pos[1], height - BOTTOM_HEIGHT - 255)
+                    creation_dialog = None
                     context_menu = pygame.Rect(max(5, menu_x), max(5, menu_y), 250, 230)
             elif event.type == pygame.MOUSEBUTTONUP:
                 drag_scrollbar = False
