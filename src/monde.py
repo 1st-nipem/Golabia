@@ -765,9 +765,20 @@ class MondeDynamique2D:
             if attributs:
                 categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
                 for categorie, attribut, mot in zip(categories, attributs, mots_maj):
-                    agent.lexique_personnel.setdefault(categorie, {})[str(attribut)] = {
-                        "mot": str(mot), "origine": str(origine), "maitrise": 1.0,
-                    }
+                    entrees = agent.lexique_personnel.setdefault(categorie, {})
+                    cle = str(attribut)
+                    entree = entrees.get(cle)
+                    if entree is None:
+                        entrees[cle] = {
+                            "mot": str(mot), "origine": str(origine),
+                            "rencontres": 1, "maitrise": 0.25,
+                        }
+                    else:
+                        entree["mot"] = str(mot)
+                        entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
+                        entree["maitrise"] = min(
+                            1.0, float(entree.get("maitrise", 0.25)) + 0.25
+                        )
             tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu is not None:
                 tribu.enregistrer_memoire(
