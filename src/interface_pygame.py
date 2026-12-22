@@ -1006,6 +1006,7 @@ def run_pygame():
                                 if nouvel_element:
                                     nouvel_element.energie = float(values["energie"])
                                     nouvel_element.taux_croissance = float(values["croissance"])
+                                    nouvel_element.taille = float(values["taille"])
                             elif kind in ("herbivore", "predateur"):
                                 nouvel_element = (monde.faune.ajouter_herbivore(monde, pos)
                                                   if kind == "herbivore"
@@ -1014,6 +1015,7 @@ def run_pygame():
                                     nouvel_element.energie = float(values["energie"])
                                     nouvel_element.sante = float(values["sante"])
                                     nouvel_element.rayon = float(values["rayon"])
+                                    nouvel_element.taille = float(values["taille"])
                                     nouvel_element.vitesse = float(values["vitesse"])
                                     nouvel_element.fuite = float(values["fuite"])
                                     nouvel_element.valeur_nutritive = float(values["nutrition"])
@@ -1069,9 +1071,9 @@ def run_pygame():
                             wx, wy = context_world_pos
                             action = min(5, (choice - 27) // 27)
                             configurations = [
-                                ("Plante", "plante", {"energie": 100.0, "croissance": 0.45}),
-                                ("Herbivore", "herbivore", {"energie": 55.0, "sante": 100.0, "rayon": 2.4, "vitesse": 0.75, "fuite": 0.85, "nutrition": 18.0}),
-                                ("Prédateur", "predateur", {"energie": 75.0, "sante": 100.0, "rayon": 3.2, "vitesse": 1.15, "fuite": 0.35, "nutrition": 28.0}),
+                                ("Plante", "plante", {"energie": 100.0, "croissance": 0.45, "taille": 3.0}),
+                                ("Herbivore", "herbivore", {"energie": 55.0, "sante": 100.0, "rayon": 2.4, "taille": 0.75, "vitesse": 0.75, "fuite": 0.85, "nutrition": 18.0}),
+                                ("Prédateur", "predateur", {"energie": 75.0, "sante": 100.0, "rayon": 3.2, "taille": 1.15, "vitesse": 1.15, "fuite": 0.35, "nutrition": 28.0}),
                                 ("Obstacle", "obstacle", {"rayon": 6.0, "type": "rocher"}),
                                 ("Objet", "objet", creation_choices.copy()),
                                 ("Tribu", "tribu", {"fondateurs": 3, "rayon_home": 18.0}),
