@@ -100,13 +100,13 @@ def test_rest_recovery_is_slow_and_capped_per_home_stay():
 
     energy_gain, health_gain = kiklos.recuperer()
 
-    assert energy_gain == 0.14
-    assert health_gain == 0.05
+    assert abs(energy_gain - 0.14) < 1e-9
+    assert abs(health_gain - 0.05) < 1e-9
     for _ in range(399):
         kiklos.recuperer()
 
-    assert kiklos.energie_recuperee_repos == 75.0
-    assert kiklos.energie == 101.0
+    assert abs(kiklos.energie_recuperee_repos - 75.0) < 1e-6
+    assert abs(kiklos.energie - 101.0) < 1e-6
     kiklos.reset_a_home()
     assert kiklos.energie_recuperee_repos == 0.0
 
