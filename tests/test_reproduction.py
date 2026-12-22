@@ -6,6 +6,7 @@ import numpy as np
 
 from src.constantes import HOME_POS
 from src.monde import Agent, MondeDynamique2D
+from src.tribus import Tribu
 
 
 def _rendre_eligible(agent, energie=140.0, age=3000):
@@ -121,3 +122,64 @@ def test_step_triggers_birth_after_eligible_parents_rest_at_home():
     assert len(world.agents) == 3
     child = world.agents[-1]
     assert child.parents == (first.id, second.id)
+
+
+def test_founders_share_close_physical_traits_but_vary_emotionally_and_are_diurnal():
+    world = MondeDynamique2D()
+    founders = world.agents
+    assert all(agent.chronotype == "diurne" for agent in founders)
+    for gene in ("taille", "force", "defense", "vitesse_max", "regime_alimentaire"):
+        values = [agent.genome.get(gene) for agent in founders]
+        assert max(values) - min(values) < 0.12
+    emotional = [agent.genome.get("curiosite") for agent in founders]
+    assert len(set(round(value, 3) for value in emotional)) > 1
+
+
+def test_manual_new_tribe_creates_random_founders_and_registers_them():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    before = len(world.agents)
+    tribe = world.ajouter_nouvelle_tribu((30.0, 30.0))
+    assert tribe is not None
+    assert len(tribe.membres) == 3
+    assert len(world.agents) == before + 3
+    assert all(agent_id in world.registre_agents for agent_id in tribe.membres)
+    assert all(next(a for a in world.agents if a.id == agent_id).tribu_id == tribe.id
+               for agent_id in tribe.membres)
+
+
+def test_daughter_tribe_inherits_a_copy_of_maternal_lexicon():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    founder = world.agents[0]
+    origin = next(t for t in world.tribus if t.id == founder.tribu_id)
+    origin.apprendre("forme", "triangle", "vo")
+    founder.pos = np.asarray([10.0, 10.0], dtype=np.float32)
+    founder.mode = "EXPLORE"
+    founder.genome.set("cohesion_tribu", 1.0)
+    ally = world.agents[1]
+    ally.pos = np.asarray([12.0, 10.0], dtype=np.float32)
+    ally.genome.set("cohesion_tribu", 1.0)
+    world.zone_at(founder.pos).fertilite = 1.0
+
+    world._fonder_nouveaux_homes()
+
+    daughter = next(t for t in world.tribus if t.id == founder.tribu_id)
+    assert daughter.lexique["forme"]["triangle"] == "vo"
+    daughter.apprendre("forme", "carre", "re")
+    assert "carre" not in origin.lexique.get("forme", {})
+
+
+def test_learning_memory_is_stored_only_in_the_agent_tribe():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    tribe = next(t for t in world.tribus if t.id == agent.tribu_id)
+    other = Tribu(99)
+    world.tribus.append(other)
+
+    world.enregistrer_apprentissage(["VO", "FR", "RE", "MI", "TA"], [0.1] * 8, [], agent=agent)
+
+    assert len(tribe.memoire_visuelle) == 1
+    assert len(tribe.memoire_nav) == 1
+    assert other.memoire_visuelle == []
+    assert other.memoire_nav == []

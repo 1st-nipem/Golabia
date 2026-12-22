@@ -31,6 +31,8 @@ class Tribu:
         self.membres_historiques = set()
         self.lexique = {}
         self.lexique_partage = self.lexique
+        self.memoire_visuelle = []
+        self.memoire_nav = []
         self.capacite = CAPACITE_TRIBU
         self.pression_surpopulation = 0.0
 
@@ -56,6 +58,17 @@ class Tribu:
 
     def apprendre(self, categorie, attribut, mot):
         self.lexique.setdefault(str(categorie), {})[str(attribut)] = str(mot)
+
+    def heriter_lexique(self, autre):
+        """Copie le vocabulaire fondateur sans partager les dictionnaires mutables."""
+        self.lexique = {categorie: dict(entrees) for categorie, entrees in autre.lexique.items()}
+        self.lexique_partage = self.lexique
+
+    def enregistrer_memoire(self, capteur, mots, phrase_nav):
+        """Stocke les observations et trajets propres à cette tribu."""
+        self.memoire_visuelle.append((capteur, list(mots)))
+        if phrase_nav:
+            self.memoire_nav.append(list(phrase_nav))
 
     def partager_avec(self, autre):
         """Diffuse les mots connus lors d'une rencontre entre deux groupes."""

@@ -17,6 +17,7 @@ GENES_DEFAUT = {
     "confiance": 0.50, "curiosite": 0.50, "calme": 0.50,
     "sociabilite": 0.50, "taux_apprentissage": 0.50, "memoire": 0.50,
     "agressivite": 0.30, "altruisme": 0.50, "cohesion_tribu": 0.50,
+    "regime_alimentaire": 0.0,
 }
 
 
