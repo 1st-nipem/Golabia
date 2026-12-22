@@ -32,6 +32,8 @@ class Tribu:
         self.membres_historiques = set()
         self.lexique = {}
         self.lexique_partage = self.lexique
+        # Identifiants étrangers -> noms attribués par cette culture.
+        self.noms_individus = {}
         self.memoire_visuelle = []
         self.memoire_nav = []
         self.capacite = CAPACITE_TRIBU
