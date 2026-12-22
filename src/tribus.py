@@ -24,6 +24,7 @@ class Tribu:
         self.couleur = tuple(int(max(0, min(255, c))) for c in couleur)
         self.signature = tuple(float(v) for v in signature)
         self.home = np.asarray(home if home is not None else HOME_POS, dtype=np.float32).copy()
+        self.home_radius = max(4.0, float(home_radius))
         self.home_mere = np.asarray(
             home_mere if home_mere is not None else self.home, dtype=np.float32
         ).copy()
