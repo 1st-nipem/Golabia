@@ -723,7 +723,9 @@ class MondeDynamique2D:
         if agent is not None:
             tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu is not None:
-                tribu.enregistrer_memoire(capteur_vec, mots_maj, phrase_nav)
+                tribu.enregistrer_memoire(
+                    capteur_vec, mots_maj, phrase_nav if chemin_aller else []
+                )
 
     def _echanger_lexiques(self):
         """Les rencontres diffusent lexiques et rumeurs, et favorisent les liens inter-tribaux."""
