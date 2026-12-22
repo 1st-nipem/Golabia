@@ -972,7 +972,7 @@ class MondeDynamique2D:
             if not attaquant.est_vivant() or attaquant.cooldown_predation > 0:
                 continue
             agressivite = attaquant.genome.get("agressivite")
-            if agressivite < 0.60 or random.random() > (agressivite - 0.45) * 0.80:
+            if agressivite < 0.60 or random.random() > agressivite:
                 continue
             cibles = []
             for cible in self.agents:
