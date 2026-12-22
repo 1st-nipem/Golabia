@@ -79,7 +79,7 @@ class Agent:
         return tuple(channel / 255.0 for channel in self.couleur_lignee)
 
     def reset_a_home(self):
-        self.pos = self.home_pos.copy()
+        # Entrer dans le disque Home suffit : conserver la position d'arrivée.
         self.chemin_aller = []
         self.cible_rumeur = None
         self.trajet_planifie = []
@@ -420,7 +420,8 @@ class MondeDynamique2D:
     def ajouter_obstacle(self, pos):
         """Ajoute un obstacle à la position du clic, sans chevauchement."""
         position = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
-        if np.linalg.norm(position - HOME_POS) < HOME_RADIUS + 10.0:
+        if any(float(np.linalg.norm(position - tribu.home)) < tribu.home_radius + 10.0
+               for tribu in self.tribus):
             return None
         rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
         if any(float(np.linalg.norm(position - ob.pos)) < rayon + ob.rayon + 2.0
