@@ -226,7 +226,6 @@ class MondeDynamique2D:
         agents_fondateurs = []
         for i in range(self.parametres_initiaux["kiklos"]):
             genes = genome_fondateur.genes.copy()
-            genes.update({name: Genome._borne(value) for name, value in genes_fondateurs.items()})
             for gene in genes_physiques:
                 ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
                 genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
@@ -468,6 +467,7 @@ class MondeDynamique2D:
                          "memoire", "agressivite", "altruisme", "cohesion_tribu")
         for _ in range(max(2, int(nombre_fondateurs))):
             genes = genome_fondateur.genes.copy()
+            genes.update({name: Genome._borne(value) for name, value in genes_fondateurs.items()})
             for gene in genes_physiques:
                 if gene not in genes_fondateurs:
                     ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
