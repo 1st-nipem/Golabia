@@ -1274,6 +1274,9 @@ class MondeDynamique2D:
             ag.energie = float(np.clip(
                 ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))
+            # Les Kiklos très carnivores subissent aussi les effets d'une famine prolongée.
+            if ag.genome.get("regime_alimentaire") >= 0.75 and ag.energie < 15.0:
+                ag.sante = max(0.0, ag.sante - 0.08)
             tolerance_temp, tolerance_hum = ag.genome.tolerances_climatiques()
             depassement = max(0.0, abs(zone.temperature - 0.5) - tolerance_temp,
                               abs(zone.humidite - 0.5) - tolerance_hum)
