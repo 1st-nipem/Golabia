@@ -1047,7 +1047,7 @@ def run_pygame():
                         for field_rect, field_key in creation_field_rects:
                             if field_rect.collidepoint(event.pos):
                                 values = creation_dialog["values"]
-                                if field_key in ("forme", "couleur", "taille", "mouvement", "deplacement", "type"):
+                                if field_key in ("forme", "couleur", "mouvement", "deplacement", "type") or (field_key == "taille" and creation_dialog["kind"] == "objet"):
                                     choices = {
                                         "forme": ["rond", "carre", "triangle"],
                                         "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
