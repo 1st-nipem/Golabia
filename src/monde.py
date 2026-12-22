@@ -42,6 +42,8 @@ class Agent:
         self.pression_surpopulation = 0.0
         self.tribus_reconnues = set()
         self.rumeurs_connues = set()
+        # Noms attribués aux Kiklos étrangers, mémorisés par identifiant.
+        self.noms_kiklos_connus = {}
         self.emotions = CerveauEmotionnel()
         self.mode = "REPOS"
         self.chemin_aller = []
@@ -224,6 +226,7 @@ class MondeDynamique2D:
         agents_fondateurs = []
         for i in range(self.parametres_initiaux["kiklos"]):
             genes = genome_fondateur.genes.copy()
+            genes.update({name: Genome._borne(value) for name, value in genes_fondateurs.items()})
             for gene in genes_physiques:
                 ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
                 genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
@@ -432,7 +435,7 @@ class MondeDynamique2D:
         self.obstacles.append(obstacle)
         return obstacle
 
-    def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3, home_radius=None):
+    def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3, home_radius=None, genes_fondateurs=None, couleur=None):
         """Crée une tribu indépendante avec un petit groupe aux traits aléatoires."""
         position = np.clip(np.asarray(pos, dtype=np.float32), 12.0, WORLD_SIZE - 12.0)
         if not self.position_libre(position, marge=HOME_RADIUS):
@@ -440,9 +443,12 @@ class MondeDynamique2D:
         if any(float(np.linalg.norm(position - tribu.home)) < DISTANCE_MIN_HOMES_TRIBUS
                for tribu in self.tribus) or len(self.tribus) >= 20:
             return None
-        hue = random.random()
-        rgb = colorsys.hsv_to_rgb(hue, 0.62, 0.88)
-        couleur = tuple(int(channel * 255) for channel in rgb)
+        if couleur is None:
+            hue = random.random()
+            rgb = colorsys.hsv_to_rgb(hue, 0.62, 0.88)
+            couleur = tuple(int(channel * 255) for channel in rgb)
+        else:
+            couleur = tuple(max(0, min(255, int(channel))) for channel in couleur)
         rayon_home = float(home_radius) if home_radius is not None else random.uniform(14.0, 22.0)
         tribu = Tribu(self.prochaine_tribu_id, couleur=couleur, home=position,
                       home_radius=rayon_home,
@@ -450,6 +456,10 @@ class MondeDynamique2D:
         self.prochaine_tribu_id += 1
         tribu.capacite = CAPACITE_TRIBU
         genome_fondateur = self.agents[0].genome if self.agents else Genome.aleatoire()
+        genes_fondateurs = dict(genes_fondateurs or {})
+        genes_inconnus = set(genes_fondateurs) - set(genome_fondateur.genes)
+        if genes_inconnus:
+            raise ValueError(f"Gènes fondateurs inconnus : {', '.join(sorted(genes_inconnus))}")
         genes_physiques = ("vitesse_max", "perception_radius", "tolerance_temperature",
             "tolerance_humidite", "longevite", "metabolisme", "vision_jour", "vision_nuit",
             "chronotype", "duree_repos", "lieu_repos", "couleur_peau", "nb_sommets",
@@ -755,6 +765,8 @@ class MondeDynamique2D:
                     continue
                 intertribale = premier.tribu_id != second.tribu_id
                 if intertribale:
+                    self._nommer_kiklos_etranger(premier, second)
+                    self._nommer_kiklos_etranger(second, premier)
                     tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
                     tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
                     if tribu_a and tribu_b:
@@ -931,6 +943,65 @@ class MondeDynamique2D:
                 ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
                     agent.tribus_reconnues.add(tribu.id)
 
+    def _nommer_kiklos_etranger(self, observateur, cible):
+        """Attribue un nom culturel stable à un Kiklos d'une autre tribu."""
+        if observateur.tribu_id is None or cible.tribu_id is None or observateur.tribu_id == cible.tribu_id:
+            return None
+        nom = observateur.noms_kiklos_connus.get(cible.id)
+        tribu = next((t for t in self.tribus if t.id == observateur.tribu_id), None)
+        if nom is None and tribu is not None:
+            nom = tribu.noms_individus.get(cible.id)
+            if nom is None:
+                nom = Tribu.generer_nom()
+                tribu.noms_individus[cible.id] = nom
+            observateur.noms_kiklos_connus[cible.id] = nom
+            self.logs.append(
+                f"[T{self.tour}] {tribu.nom} nomme le Kiklos étranger K{cible.id + 1} : {nom}"
+            )
+        return nom
+
+    def _resoudre_rencontres_agressives(self):
+        """Les Kiklos agressifs attaquent les individus rencontrés, quelle que soit l'espèce."""
+        attaques = set()
+        for attaquant in self.agents:
+            if not attaquant.est_vivant() or attaquant.cooldown_predation > 0:
+                continue
+            agressivite = attaquant.genome.get("agressivite")
+            if agressivite < 0.60 or random.random() > (agressivite - 0.45) * 0.80:
+                continue
+            cibles = []
+            for cible in self.agents:
+                if cible is attaquant or not cible.est_vivant():
+                    continue
+                if float(np.linalg.norm(cible.pos - attaquant.pos)) <= 5.0:
+                    cibles.append((cible, "kiklos"))
+            for animal in self.faune.animaux:
+                if animal.sante > 0.0 and float(np.linalg.norm(animal.pos - attaquant.pos)) <= 5.0:
+                    cibles.append((animal, "animal"))
+            if not cibles:
+                continue
+            cible, type_cible = min(
+                cibles, key=lambda item: float(np.linalg.norm(item[0].pos - attaquant.pos))
+            )
+            cle = (attaquant.id, type_cible, cible.id)
+            if cle in attaques:
+                continue
+            attaques.add(cle)
+            puissance = attaquant.genome.get("force") * (0.5 + attaquant.genome.get("taille"))
+            if type_cible == "kiklos":
+                defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
+                degats = 5.0 + 7.0 * agressivite
+                if puissance >= defense:
+                    cible.sante = max(0.0, cible.sante - degats * (1.0 - 0.45 * cible.genome.get("defense")))
+                    cible.energie = max(0.0, cible.energie - 2.0)
+                    cible.emotions.calme = max(0.0, cible.emotions.calme - 0.10)
+                self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque K{cible.id + 1}")
+            else:
+                cible.sante = max(0.0, cible.sante - (4.0 + 8.0 * agressivite))
+                cible.energie = max(0.0, cible.energie - 1.5)
+                self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque {cible.espece} {cible.id}")
+            attaquant.cooldown_predation = 12
+
     def _tenter_predation_kiklos(self):
         """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
         for chasseur in self.agents:
@@ -1077,6 +1148,7 @@ class MondeDynamique2D:
             tribu_agent = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
         self._mettre_a_jour_reconnaissance_tribale()
+        self._resoudre_rencontres_agressives()
         self._tenter_predation_kiklos()
         nouvelle_donnee = False
         self._decor_nomme_tour = False
