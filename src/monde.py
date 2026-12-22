@@ -77,7 +77,8 @@ class Agent:
         energie_avant = self.energie
         sante_avant = self.sante
         disponible = max(0.0, ENERGIE_MAX_RECUPERATION_PAR_REPOS - self.energie_recuperee_repos)
-        gain_brut = min(RECUPERATION_ENERGIE_REPOS, disponible)
+        manque = max(0.0, ENERGIE_MAX - self.energie)
+        gain_brut = min(RECUPERATION_ENERGIE_REPOS, disponible, manque)
         self.energie_recuperee_repos += gain_brut
         # Le métabolisme continue pendant le repos : le gain net reste modeste.
         self.energie = min(ENERGIE_MAX, max(0.0, self.energie + gain_brut - COUT_FAIM_PAR_TOUR))
