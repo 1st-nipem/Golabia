@@ -250,3 +250,22 @@ def test_returning_home_does_not_teleport_kiklos_to_home_center():
     arrival = agent.pos.copy()
     agent.reset_a_home()
     assert np.allclose(agent.pos, arrival)
+
+
+def test_tribe_fissions_when_home_density_is_over_threshold_and_a_group_is_away():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    world.tour = 300
+    world._dernier_essaimage_tour = 0
+    for zone in world.zones:
+        zone.fertilite = 1.0
+    founders = world.agents[:2]
+    for index, agent in enumerate(founders):
+        agent.mode = "EXPLORE"
+        agent.pos = np.asarray([150.0 + index * 4.0, 150.0], dtype=np.float32)
+        agent.genome.set("cohesion_tribu", 0.9)
+
+    world._fonder_nouveaux_homes()
+
+    assert len(world.tribus) == 2
+    assert all(agent.tribu_id == world.tribus[1].id for agent in founders)
