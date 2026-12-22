@@ -379,6 +379,8 @@ def run_pygame():
                 tribu_individu = next((t for t in monde.tribus if t.id == agent_vocabulaire.tribu_id), None)
                 nom_tribu = tribu_individu.nom if tribu_individu else "Sans tribu"
                 draw_text(cst, f"Kiklos {agent_vocabulaire.id + 1} · {nom_tribu}", px + 8, py, TEXT, tiny)
+                py += 16
+                draw_text(cst, "Cliquez un Kiklos sur la carte pour le consulter.", px + 8, py, MUTED, tiny)
                 py += 17
                 mots_personnels = [
                     (categorie, attribut, entree)
