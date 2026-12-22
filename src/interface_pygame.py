@@ -364,6 +364,46 @@ def run_pygame():
         elif vue_panneau == "vocabulaire":
             draw_text(cst, "VOCABULAIRE ÉMERGENT", px, py, MUTED, small)
             py += 24
+            registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
+            agent_vocabulaire = None
+            if selection and selection[0] == "kiklos":
+                agent_vocabulaire = registre.get(selection[1])
+            if agent_vocabulaire is None:
+                agent_vocabulaire = next((agent for agent in monde.agents if agent.est_vivant()), None)
+            draw_text(cst, "LEXIQUE INDIVIDUEL", px, py, MUTED, tiny)
+            py += 18
+            if agent_vocabulaire is None:
+                draw_text(cst, "Aucun Kiklos disponible.", px + 8, py, MUTED, tiny)
+                py += 17
+            else:
+                tribu_individu = next((t for t in monde.tribus if t.id == agent_vocabulaire.tribu_id), None)
+                nom_tribu = tribu_individu.nom if tribu_individu else "Sans tribu"
+                draw_text(cst, f"Kiklos {agent_vocabulaire.id + 1} · {nom_tribu}", px + 8, py, TEXT, tiny)
+                py += 17
+                mots_personnels = [
+                    (categorie, attribut, entree)
+                    for categorie, entrees in agent_vocabulaire.lexique_personnel.items()
+                    for attribut, entree in entrees.items()
+                ]
+                if mots_personnels:
+                    for categorie, attribut, entree in sorted(mots_personnels, key=lambda item: (item[0], item[1])):
+                        mot = entree.get("mot", "?")
+                        origine = entree.get("origine", "appris")
+                        maitrise = float(entree.get("maitrise", 1.0))
+                        draw_text(cst, f"{categorie} · {attribut} = {mot}", px + 8, py, TEXT, tiny)
+                        py += 15
+                        draw_text(cst, f"Origine : {origine} · maîtrise : {maitrise:.0%}", px + 16, py, MUTED, tiny)
+                        py += 15
+                else:
+                    draw_text(cst, "Aucun mot appris personnellement.", px + 8, py, MUTED, tiny)
+                    py += 17
+                noms_connus = getattr(agent_vocabulaire, "noms_kiklos_connus", {})
+                draw_text(cst, f"Noms de Kiklos étrangers connus : {len(noms_connus)}", px + 8, py, MUTED, tiny)
+                py += 17
+                for identifiant, nom in sorted(noms_connus.items()):
+                    draw_text(cst, f"Kiklos {identifiant + 1} : {nom}", px + 16, py, MUTED, tiny)
+                    py += 15
+            py += 8
             categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
             draw_text(cst, "LEXIQUE GLOBAL", px, py, MUTED, tiny)
             py += 18
