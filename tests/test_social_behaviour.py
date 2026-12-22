@@ -124,4 +124,5 @@ def test_individual_lexicon_records_only_the_learning_kiklos():
 
     assert learner.lexique_personnel["forme"]["rond"]["mot"] == "RO"
     assert learner.lexique_personnel["forme"]["rond"]["origine"] == "découvert"
+    assert learner.lexique_personnel["forme"]["rond"]["maitrise"] == 0.25
     assert observer.lexique_personnel == {}
