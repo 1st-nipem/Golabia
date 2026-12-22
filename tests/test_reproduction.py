@@ -3,6 +3,7 @@
 import random
 
 import numpy as np
+import pytest
 
 from src.constantes import HOME_POS
 from src.monde import Agent, MondeDynamique2D
@@ -213,3 +214,58 @@ def test_starving_carnivorous_kiklos_loses_health():
     world.step()
 
     assert agent.sante < health_before
+
+
+
+def test_new_tribe_founders_share_initial_founder_genome_profile():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    tribe = world.ajouter_nouvelle_tribu((80.0, 80.0), nombre_fondateurs=4)
+    founders = [agent for agent in world.agents if agent.tribu_id == tribe.id]
+    assert len(founders) == 4
+    reference = world.tribus[0].membres
+    reference_agent = world.registre_agents[next(iter(reference))]
+    for founder in founders:
+        assert abs(founder.genome.get("vitesse_max") - reference_agent.genome.get("vitesse_max")) < 0.06
+        assert founder.genome.get("nb_sommets") == 1.0
+        assert founder.genome.get("courbure") == 1.0
+
+
+def test_home_radius_is_per_tribe_and_density_uses_its_disk_area():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    tribe = world.ajouter_nouvelle_tribu((80.0, 80.0), home_radius=20.0)
+    assert tribe.home_radius == 20.0
+    assert all(agent.home_radius == 20.0 for agent in world.agents if agent.tribu_id == tribe.id)
+    assert tribe.densite() == pytest.approx(len(tribe.membres) / (np.pi * 20.0 ** 2))
+
+
+def test_returning_home_does_not_teleport_kiklos_to_home_center():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    tribe = world.tribus[0]
+    tribe.home_radius = 20.0
+    tribe.accueillir(agent)
+    agent.pos = tribe.home + np.asarray([12.0, 0.0], dtype=np.float32)
+    arrival = agent.pos.copy()
+    agent.reset_a_home()
+    assert np.allclose(agent.pos, arrival)
+
+
+def test_tribe_fissions_when_home_density_is_over_threshold_and_a_group_is_away():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    world.tour = 300
+    world._dernier_essaimage_tour = 0
+    for zone in world.zones:
+        zone.fertilite = 1.0
+    founders = world.agents[:2]
+    for index, agent in enumerate(founders):
+        agent.mode = "EXPLORE"
+        agent.pos = np.asarray([150.0 + index * 4.0, 150.0], dtype=np.float32)
+        agent.genome.set("cohesion_tribu", 0.9)
+
+    world._fonder_nouveaux_homes()
+
+    assert len(world.tribus) == 2
+    assert all(agent.tribu_id == world.tribus[1].id for agent in founders)

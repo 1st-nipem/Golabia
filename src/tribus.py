@@ -16,7 +16,7 @@ class Tribu:
     """Groupe stable reconnaissable par son emblème, son territoire et son lexique."""
 
     def __init__(self, tribu_id, nom=None, couleur=(150, 150, 150), signature=(0.5, 0.5, 0.5),
-                 home=None, home_mere=None, tribu_mere_id=None, generation=0):
+                 home=None, home_mere=None, tribu_mere_id=None, generation=0, home_radius=18.0):
         self.id = int(tribu_id)
         self.tribu_mere_id = None if tribu_mere_id is None else int(tribu_mere_id)
         self.generation = max(0, int(generation))
@@ -52,6 +52,7 @@ class Tribu:
         self.membres_historiques.add(agent.id)
         agent.tribu_id = self.id
         agent.home_pos = self.home.copy()
+        agent.home_radius = self.home_radius
 
     def retirer(self, agent_id):
         self.membres.discard(agent_id)
@@ -80,7 +81,7 @@ class Tribu:
                 autre.apprendre(categorie, attribut, mot)
 
     def densite(self):
-        surface = math.pi * RAYON_TERRITOIRE_TRIBU ** 2
+        surface = math.pi * self.home_radius ** 2
         return len(self.membres) / max(1.0, surface)
 
     def mettre_a_jour_pression(self):
