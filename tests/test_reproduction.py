@@ -180,6 +180,36 @@ def test_learning_memory_is_stored_only_in_the_agent_tribe():
     world.enregistrer_apprentissage(["VO", "FR", "RE", "MI", "TA"], [0.1] * 8, [], agent=agent)
 
     assert len(tribe.memoire_visuelle) == 1
+    assert len(tribe.memoire_nav) == 0  # aucun trajet réel n'a été fourni
+    tribe.enregistrer_memoire(None, [], ["ALLER", "HOME", "RETOUR"])
     assert len(tribe.memoire_nav) == 1
     assert other.memoire_visuelle == []
     assert other.memoire_nav == []
+
+
+def test_manual_tribes_can_be_created_in_the_same_climatic_zone():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    first = world.ajouter_nouvelle_tribu((105.0, 205.0))
+    second = world.ajouter_nouvelle_tribu((180.0, 205.0))
+    assert first is not None
+    assert second is not None
+    assert world.zone_at(first.home).id == world.zone_at(second.home).id
+    assert np.linalg.norm(first.home - second.home) >= 70.0
+
+
+def test_starving_carnivorous_kiklos_loses_health():
+    world = MondeDynamique2D()
+    world.agents = [world.agents[0]]
+    world.obstacles = []
+    world.plantes = []
+    agent = world.agents[0]
+    agent.genome.set("regime_alimentaire", 1.0)
+    agent.energie = 10.0
+    agent.pos = np.asarray([200.0, 200.0], dtype=np.float32)
+    agent.mode = "EXPLORE"
+    health_before = agent.sante
+
+    world.step()
+
+    assert agent.sante < health_before
