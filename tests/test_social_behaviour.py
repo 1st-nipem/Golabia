@@ -90,3 +90,38 @@ def test_new_tribe_founders_keep_explicit_gene_values():
     for founder in founders:
         for gene, value in configured.items():
             assert founder.genome.get(gene) == value
+
+
+def test_rest_recovery_is_slow_and_capped_per_home_stay():
+    world = MondeDynamique2D()
+    kiklos = world.agents[0]
+    kiklos.energie = 50.0
+    kiklos.sante = 50.0
+
+    energy_gain, health_gain = kiklos.recuperer()
+
+    assert energy_gain == 0.14
+    assert health_gain == 0.05
+    for _ in range(399):
+        kiklos.recuperer()
+
+    assert kiklos.energie_recuperee_repos == 75.0
+    assert kiklos.energie == 101.0
+    kiklos.reset_a_home()
+    assert kiklos.energie_recuperee_repos == 0.0
+
+
+def test_individual_lexicon_records_only_the_learning_kiklos():
+    world = MondeDynamique2D()
+    learner, observer = world.agents[:2]
+    words = ["RO", "BL", "PE", "MO", "RA"]
+    attributes = ("rond", "bleu_cobalt", "petit", "oscille", "lent")
+
+    world.enregistrer_apprentissage(
+        words, [0.0] * 8, [], agent=learner,
+        attributs=attributes, origine="découvert",
+    )
+
+    assert learner.lexique_personnel["forme"]["rond"]["mot"] == "RO"
+    assert learner.lexique_personnel["forme"]["rond"]["origine"] == "découvert"
+    assert observer.lexique_personnel == {}
