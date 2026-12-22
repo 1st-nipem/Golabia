@@ -664,6 +664,8 @@ def run_pygame():
                 ("Curiosité (gène)", f"{agent.genome.get('curiosite'):.2f}"),
                 ("Sociabilité (gène)", f"{agent.genome.get('sociabilite'):.2f}"),
                 ("Agressivité", f"{agent.genome.get('agressivite'):.2f}"),
+                ("Tempérament", "agressif" if agent.genome.get("agressivite") >= 0.60 else "pacifique"),
+                ("Noms étrangers", ", ".join(sorted(agent.noms_kiklos_connus.values())) or "aucun"),
                 ("Altruisme", f"{agent.genome.get('altruisme'):.2f}"),
                 ("Cohésion tribale", f"{agent.genome.get('cohesion_tribu'):.2f}"),
                 ("Mémoire", f"{agent.genome.get('memoire'):.2f}"),
@@ -1065,7 +1067,7 @@ def run_pygame():
                         for field_rect, field_key in creation_field_rects:
                             if field_rect.collidepoint(event.pos):
                                 values = creation_dialog["values"]
-                                if field_key in ("forme", "couleur", "mouvement", "deplacement", "type") or (field_key == "taille" and creation_dialog["kind"] == "objet"):
+                                if field_key in ("forme", "couleur", "mouvement", "deplacement", "type", "gene_chronotype", "gene_regime_alimentaire", "couleur_tribu") or (field_key == "taille" and creation_dialog["kind"] == "objet"):
                                     choices = {
                                         "forme": ["rond", "carre", "triangle"],
                                         "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
