@@ -931,7 +931,7 @@ def run_pygame():
             overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
             overlay.fill((5, 8, 14, 175))
             screen.blit(overlay, (0, 0))
-            dialog = pygame.Rect(0, 0, 430, 390)
+            dialog = pygame.Rect(0, 0, 430, 590)
             dialog.center = (width // 2, height // 2)
             pygame.draw.rect(screen, (35, 42, 55), dialog, border_radius=10)
             pygame.draw.rect(screen, (115, 130, 152), dialog, 2, border_radius=10)
@@ -1027,9 +1027,27 @@ def run_pygame():
                             elif kind == "objet":
                                 nouvel_element = monde.ajouter_objet(pos=pos, attributs=values.copy())
                             elif kind == "tribu":
+                                genes = {
+                                    "taille": values["gene_taille"],
+                                    "couleur_peau": values["gene_couleur_peau"],
+                                    "chronotype": {"diurne": 0.10, "crépusculaire": 0.50, "nocturne": 0.90}[values["gene_chronotype"]],
+                                    "regime_alimentaire": {"herbivore": 0.05, "omnivore": 0.50, "carnivore": 0.95}[values["gene_regime_alimentaire"]],
+                                    "vitesse_max": values["gene_vitesse_max"],
+                                    "force": values["gene_force"],
+                                    "defense": values["gene_defense"],
+                                    "agressivite": values["gene_agressivite"],
+                                    "sociabilite": values["gene_sociabilite"],
+                                }
+                                palette_tribus = {
+                                    "ambre": (218, 164, 75), "bleu": (70, 130, 210),
+                                    "vert": (70, 165, 105), "violet": (155, 105, 195),
+                                    "rouge": (205, 85, 90), "gris": (145, 150, 160),
+                                }
                                 nouvel_element = monde.ajouter_nouvelle_tribu(
                                     pos, nombre_fondateurs=int(values["fondateurs"]),
                                     home_radius=float(values["rayon_home"]),
+                                    genes_fondateurs=genes,
+                                    couleur=palette_tribus[values["couleur_tribu"]],
                                 )
                             if nouvel_element is None:
                                 status_message = "Création impossible à cet emplacement"
@@ -1055,13 +1073,19 @@ def run_pygame():
                                         "mouvement": ["statique", "oscille", "vibre"],
                                         "deplacement": ["immobile", "lent", "rapide"],
                                         "type": ["rocher", "eau"],
+                                        "gene_chronotype": ["diurne", "crépusculaire", "nocturne"],
+                                        "gene_regime_alimentaire": ["herbivore", "omnivore", "carnivore"],
+                                        "couleur_tribu": ["ambre", "bleu", "vert", "violet", "rouge", "gris"],
                                     }[field_key]
                                     values[field_key] = choices[(choices.index(values[field_key]) + (-1 if event.pos[0] < field_rect.centerx else 1)) % len(choices)]
                                 else:
-                                    step = 1.0 if field_key in ("fondateurs", "rayon_home", "rayon") else 0.1
-                                    maximum = 20 if field_key == "fondateurs" else (40 if field_key in ("rayon_home", "rayon") else 150)
+                                    if field_key.startswith("gene_"):
+                                        step, minimum, maximum = 0.05, 0.0, 1.0
+                                    else:
+                                        step = 1.0 if field_key in ("fondateurs", "rayon_home", "rayon") else 0.1
+                                        maximum = 20 if field_key == "fondateurs" else (40 if field_key in ("rayon_home", "rayon") else 150)
+                                        minimum = 2 if field_key == "fondateurs" else (4 if field_key in ("rayon_home", "rayon") else 0)
                                     direction = -1 if event.pos[0] < field_rect.centerx else 1
-                                    minimum = 2 if field_key == "fondateurs" else (4 if field_key in ("rayon_home", "rayon") else 0)
                                     values[field_key] = max(minimum, min(maximum, float(values[field_key]) + direction * step))
                                 break
                         continue
@@ -1076,7 +1100,16 @@ def run_pygame():
                                 ("Prédateur", "predateur", {"energie": 75.0, "sante": 100.0, "rayon": 3.2, "taille": 1.15, "vitesse": 1.15, "fuite": 0.35, "nutrition": 28.0}),
                                 ("Obstacle", "obstacle", {"rayon": 6.0, "type": "rocher"}),
                                 ("Objet", "objet", creation_choices.copy()),
-                                ("Tribu", "tribu", {"fondateurs": 3, "rayon_home": 18.0}),
+                                ("Tribu", "tribu", {
+                                    "fondateurs": 3, "rayon_home": 18.0,
+                                    "couleur_tribu": "ambre",
+                                    "gene_taille": 0.50, "gene_couleur_peau": 0.50,
+                                    "gene_chronotype": "diurne",
+                                    "gene_regime_alimentaire": "herbivore",
+                                    "gene_vitesse_max": 0.50, "gene_force": 0.50,
+                                    "gene_defense": 0.50, "gene_agressivite": 0.20,
+                                    "gene_sociabilite": 0.70,
+                                }),
                             ]
                             label_dialog, kind_dialog, values_dialog = configurations[action]
                             creation_dialog = {
