@@ -66,7 +66,8 @@ class Tribu:
 
     def enregistrer_memoire(self, capteur, mots, phrase_nav):
         """Stocke les observations et trajets propres à cette tribu."""
-        self.memoire_visuelle.append((capteur, list(mots)))
+        if capteur is not None:
+            self.memoire_visuelle.append((capteur, list(mots)))
         if phrase_nav:
             self.memoire_nav.append(list(phrase_nav))
 
