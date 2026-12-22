@@ -28,6 +28,7 @@ class Agent:
         self.cooldown_predation = 0
         self.tribu_id = None
         self.home_pos = HOME_POS.copy()
+        self.home_radius = HOME_RADIUS
         self.pos = np.asarray(pos, dtype=np.float32).copy() if pos is not None else self.home_pos.copy()
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
@@ -78,7 +79,7 @@ class Agent:
         return tuple(channel / 255.0 for channel in self.couleur_lignee)
 
     def reset_a_home(self):
-        self.pos = self.home_pos.copy()
+        # Entrer dans le disque Home suffit : conserver la position d'arrivée.
         self.chemin_aller = []
         self.cible_rumeur = None
         self.trajet_planifie = []
@@ -284,7 +285,7 @@ class MondeDynamique2D:
             agent for agent in self.agents
             if agent.est_vivant()
             and agent.mode == "REPOS"
-            and float(np.linalg.norm(agent.pos - agent.home_pos)) <= HOME_RADIUS
+            and float(np.linalg.norm(agent.pos - agent.home_pos)) <= agent.home_radius
             and agent.age >= AGE_REPRODUCTION_MIN
             and agent.energie >= ENERGIE_REPRODUCTION_MIN
             and agent.cooldown_reproduction <= 0
@@ -419,7 +420,8 @@ class MondeDynamique2D:
     def ajouter_obstacle(self, pos):
         """Ajoute un obstacle à la position du clic, sans chevauchement."""
         position = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
-        if np.linalg.norm(position - HOME_POS) < HOME_RADIUS + 10.0:
+        if any(float(np.linalg.norm(position - tribu.home)) < tribu.home_radius + 10.0
+               for tribu in self.tribus):
             return None
         rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
         if any(float(np.linalg.norm(position - ob.pos)) < rayon + ob.rayon + 2.0
@@ -430,7 +432,7 @@ class MondeDynamique2D:
         self.obstacles.append(obstacle)
         return obstacle
 
-    def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3):
+    def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3, home_radius=None):
         """Crée une tribu indépendante avec un petit groupe aux traits aléatoires."""
         position = np.clip(np.asarray(pos, dtype=np.float32), 12.0, WORLD_SIZE - 12.0)
         if not self.position_libre(position, marge=HOME_RADIUS):
@@ -441,14 +443,28 @@ class MondeDynamique2D:
         hue = random.random()
         rgb = colorsys.hsv_to_rgb(hue, 0.62, 0.88)
         couleur = tuple(int(channel * 255) for channel in rgb)
+        rayon_home = float(home_radius) if home_radius is not None else random.uniform(14.0, 22.0)
         tribu = Tribu(self.prochaine_tribu_id, couleur=couleur, home=position,
+                      home_radius=rayon_home,
                       signature=tuple(random.random() for _ in range(3)))
         self.prochaine_tribu_id += 1
         tribu.capacite = CAPACITE_TRIBU
+        genome_fondateur = self.agents[0].genome if self.agents else Genome.aleatoire()
+        genes_physiques = ("vitesse_max", "perception_radius", "tolerance_temperature",
+            "tolerance_humidite", "longevite", "metabolisme", "vision_jour", "vision_nuit",
+            "chronotype", "duree_repos", "lieu_repos", "couleur_peau", "nb_sommets",
+            "courbure", "taille", "force", "defense", "regime_alimentaire")
+        genes_sociaux = ("confiance", "curiosite", "calme", "sociabilite", "taux_apprentissage",
+                         "memoire", "agressivite", "altruisme", "cohesion_tribu")
         for _ in range(max(2, int(nombre_fondateurs))):
-            genome = Genome.aleatoire()
-            genome.set("regime_alimentaire", random.random())
-            agent = Agent(self.prochain_agent_id, genome=genome, pos=position)
+            genes = genome_fondateur.genes.copy()
+            for gene in genes_physiques:
+                ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
+                genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
+            genes["nb_sommets"] = genes["courbure"] = 1.0
+            for gene in genes_sociaux:
+                genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
+            agent = Agent(self.prochain_agent_id, genome=Genome(genes), pos=position)
             self.prochain_agent_id += 1
             self.agents.append(agent)
             self.registre_agents[agent.id] = agent
@@ -847,44 +863,44 @@ class MondeDynamique2D:
             )
 
     def _fonder_nouveaux_homes(self):
-        """Déclenche une fondation dès qu'un petit groupe explore un territoire viable."""
+        """Essaime lorsqu'une tribu dépasse le seuil de densité de son Home."""
         if len(self.tribus) >= 20 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
             return
-        for agent in self.agents:
-            if not agent.est_vivant() or agent.mode not in ("EXPLORE", "RETOUR"):
+        for tribu_origine in self.tribus:
+            vivants = [agent for agent in self.agents
+                       if agent.tribu_id == tribu_origine.id and agent.est_vivant()]
+            if not vivants or tribu_origine.densite() < SEUIL_DENSITE_TRIBU:
                 continue
-            tribu_origine = next((t for t in self.tribus if t.id == agent.tribu_id), None)
-            if tribu_origine is None:
+            candidats = [
+                agent for agent in vivants
+                if agent.mode in ("EXPLORE", "RETOUR")
+                and float(np.linalg.norm(agent.pos - tribu_origine.home)) >=
+                    max(DISTANCE_FONDATION_HOME, tribu_origine.home_radius * 2.0)
+            ]
+            if len(candidats) < 2:
                 continue
-            distance = float(np.linalg.norm(agent.pos - tribu_origine.home))
-            if distance < max(DISTANCE_FONDATION_HOME, DISTANCE_MIN_HOMES_TRIBUS):
+            agent = max(candidats, key=lambda a: (a.genome.get("cohesion_tribu"), -a.id))
+            groupe = [
+                membre for membre in candidats
+                if float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
+                and membre.genome.get("cohesion_tribu") >= 0.20
+            ]
+            if len(groupe) < 2:
                 continue
-            zone = self.zone_at(agent.pos)
+            position = np.mean([membre.pos for membre in groupe], axis=0)
+            zone = self.zone_at(position)
             homes_proches = any(
-                float(np.linalg.norm(agent.pos - tribu.home)) < DISTANCE_MIN_HOMES_TRIBUS
+                float(np.linalg.norm(position - tribu.home)) <
+                    max(DISTANCE_MIN_HOMES_TRIBUS, tribu.home_radius + 22.0)
                 for tribu in self.tribus
             )
             if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
-                    or not self.position_libre(agent.pos, marge=HOME_RADIUS)):
-                continue
-            candidats = [
-                membre for membre in self.agents
-                if membre.tribu_id == tribu_origine.id
-                and membre.est_vivant()
-                and float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
-                and membre.genome.get("cohesion_tribu") >= 0.20
-            ]
-            if agent not in candidats:
-                candidats.append(agent)
-            # Une colonie doit comporter au moins deux Kiklos, mais les alliés
-            # peuvent être en exploration ou déjà sur leur trajet de retour.
-            if len(candidats) < 2:
+                    or not self.position_libre(position, marge=12.0)):
                 continue
             nouvelle = Tribu(
-                self.prochaine_tribu_id,
-                couleur=agent.couleur_lignee,
-                signature=agent.signature_sociale(),
-                home=agent.pos,
+                self.prochaine_tribu_id, couleur=agent.couleur_lignee,
+                signature=agent.signature_sociale(), home=position,
+                home_radius=random.uniform(14.0, 22.0),
                 home_mere=tribu_origine.home_mere,
                 tribu_mere_id=tribu_origine.id,
                 generation=tribu_origine.generation + 1,
@@ -892,13 +908,13 @@ class MondeDynamique2D:
             self.prochaine_tribu_id += 1
             nouvelle.heriter_lexique(tribu_origine)
             self.tribus.append(nouvelle)
-            for membre in candidats:
+            for membre in groupe:
                 tribu_origine.retirer(membre.id)
                 nouvelle.accueillir(membre)
             self._dernier_essaimage_tour = self.tour
             self.logs.append(
                 f"[T{self.tour}] Essaimage : {nouvelle.nom} (G{nouvelle.generation}) "
-                f"se sépare de {tribu_origine.nom} avec {len(candidats)} membre(s)"
+                f"se sépare de {tribu_origine.nom} avec {len(groupe)} membre(s)"
             )
             break
 
@@ -1074,7 +1090,7 @@ class MondeDynamique2D:
                 self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
                 continue
             dist_home = float(np.linalg.norm(ag.pos - ag.home_pos))
-            if dist_home <= HOME_RADIUS:
+            if dist_home <= ag.home_radius:
                 if ag.mode == "RETOUR":
                     if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
                         tribu_retour = next((t for t in self.tribus if t.id == ag.tribu_id), None)
@@ -1282,7 +1298,7 @@ class MondeDynamique2D:
             tolerance_temp, tolerance_hum = ag.genome.tolerances_climatiques()
             depassement = max(0.0, abs(zone.temperature - 0.5) - tolerance_temp,
                               abs(zone.humidite - 0.5) - tolerance_hum)
-            if dist_home > HOME_RADIUS and depassement > 0.0:
+            if dist_home > ag.home_radius and depassement > 0.0:
                 ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (1.0 + 4.0 * depassement))
             if not ag.est_vivant():
                 agents_morts.append(ag)
