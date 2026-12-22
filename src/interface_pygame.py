@@ -17,6 +17,7 @@ from src.monde import (
     WORLD_SIZE,
 )
 from src.constantes import RAYON_TERRITOIRE_TRIBU
+from src.genetique import GENES_DEFAUT
 
 WINDOW_WIDTH = 1260
 WINDOW_HEIGHT = 850
@@ -940,9 +941,15 @@ def run_pygame():
             titre = title_font.render("CONFIGURATION — " + creation_dialog["label"], True, TEXT)
             screen.blit(titre, (dialog.x + 18, dialog.y + 14))
             creation_field_rects = []
+            viewport = pygame.Rect(dialog.x + 10, dialog.y + 54, dialog.width - 20, dialog.height - 116)
+            old_clip = screen.get_clip()
+            screen.set_clip(viewport)
+            creation_scroll = int(creation_dialog.get("scroll", 0))
             for index, (key, value) in enumerate(creation_dialog["values"].items()):
-                y = dialog.y + 58 + index * 42
+                y = dialog.y + 58 + index * 42 - creation_scroll
                 row = pygame.Rect(dialog.x + 16, y, dialog.width - 32, 34)
+                if not viewport.colliderect(row):
+                    continue
                 pygame.draw.rect(screen, (48, 58, 73), row, border_radius=5)
                 label = tiny.render(key.replace("_", " ").capitalize(), True, TEXT)
                 screen.blit(label, (row.x + 10, row.y + 9))
@@ -950,6 +957,7 @@ def run_pygame():
                 value_surface = small.render(shown, True, (160, 205, 255))
                 screen.blit(value_surface, (row.right - value_surface.get_width() - 34, row.y + 7))
                 creation_field_rects.append((row, key))
+            screen.set_clip(old_clip)
             by = dialog.bottom - 48
             creation_buttons = {
                 "create": pygame.Rect(dialog.right - 190, by, 172, 34),
@@ -981,6 +989,10 @@ def run_pygame():
                         parametres_edites["nom_tribu"] = parametres_edites["nom_tribu"][:-1]
                     elif event.unicode and event.unicode.isprintable() and len(parametres_edites["nom_tribu"]) < 18:
                         parametres_edites["nom_tribu"] += event.unicode
+                elif creation_dialog and event.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
+                    max_scroll = max(0, len(creation_dialog["values"]) * 42 - (640 - 116))
+                    direction = -1 if event.key == pygame.K_PAGEUP else 1
+                    creation_dialog["scroll"] = max(0, min(max_scroll, creation_dialog.get("scroll", 0) + direction * 420))
                 elif event.key == pygame.K_SPACE:
                     paused = not paused
                 elif event.key == pygame.K_ESCAPE:
@@ -1029,17 +1041,16 @@ def run_pygame():
                             elif kind == "objet":
                                 nouvel_element = monde.ajouter_objet(pos=pos, attributs=values.copy())
                             elif kind == "tribu":
-                                genes = {
-                                    "taille": values["gene_taille"],
-                                    "couleur_peau": values["gene_couleur_peau"],
-                                    "chronotype": {"diurne": 0.10, "crépusculaire": 0.50, "nocturne": 0.90}[values["gene_chronotype"]],
-                                    "regime_alimentaire": {"herbivore": 0.05, "omnivore": 0.50, "carnivore": 0.95}[values["gene_regime_alimentaire"]],
-                                    "vitesse_max": values["gene_vitesse_max"],
-                                    "force": values["gene_force"],
-                                    "defense": values["gene_defense"],
-                                    "agressivite": values["gene_agressivite"],
-                                    "sociabilite": values["gene_sociabilite"],
-                                }
+                                genes = {}
+                                for key, value in values.items():
+                                    if not key.startswith("gene_"):
+                                        continue
+                                    gene = key[5:]
+                                    if gene == "chronotype":
+                                        value = {"diurne": 0.10, "crépusculaire": 0.50, "nocturne": 0.90}[value]
+                                    elif gene == "regime_alimentaire":
+                                        value = {"herbivore": 0.05, "omnivore": 0.50, "carnivore": 0.95}[value]
+                                    genes[gene] = value
                                 palette_tribus = {
                                     "ambre": (218, 164, 75), "bleu": (70, 130, 210),
                                     "vert": (70, 165, 105), "violet": (155, 105, 195),
@@ -1105,18 +1116,20 @@ def run_pygame():
                                 ("Tribu", "tribu", {
                                     "fondateurs": 3, "rayon_home": 18.0,
                                     "couleur_tribu": "ambre",
-                                    "gene_taille": 0.50, "gene_couleur_peau": 0.50,
-                                    "gene_chronotype": "diurne",
-                                    "gene_regime_alimentaire": "herbivore",
-                                    "gene_vitesse_max": 0.50, "gene_force": 0.50,
-                                    "gene_defense": 0.50, "gene_agressivite": 0.20,
-                                    "gene_sociabilite": 0.70,
+                                    **{
+                                        f"gene_{gene}": (
+                                            "diurne" if gene == "chronotype" else
+                                            "herbivore" if gene == "regime_alimentaire" else
+                                            value
+                                        )
+                                        for gene, value in GENES_DEFAUT.items()
+                                    },
                                 }),
                             ]
                             label_dialog, kind_dialog, values_dialog = configurations[action]
                             creation_dialog = {
                                 "label": label_dialog, "kind": kind_dialog,
-                                "pos": (wx, wy), "values": values_dialog,
+                                "pos": (wx, wy), "values": values_dialog, "scroll": 0,
                             }
                             context_menu = None
                             continue
@@ -1223,7 +1236,12 @@ def run_pygame():
                     ratio = (event.pos[1] - thumb.height / 2 - track.y) / max(1, track.height - thumb.height)
                     scroll_panneau[vue_panneau] = max(0, min(int(ratio * max_scroll), max_scroll))
             elif event.type == pygame.MOUSEWHEEL:
-                if pygame.key.get_mods() & pygame.KMOD_CTRL:
+                if creation_dialog:
+                    max_scroll = max(0, len(creation_dialog["values"]) * 42 - (640 - 116))
+                    creation_dialog["scroll"] = max(
+                        0, min(max_scroll, creation_dialog.get("scroll", 0) - int(event.y * 42))
+                    )
+                elif pygame.key.get_mods() & pygame.KMOD_CTRL:
                     map_zoom = max(1.0, min(8.0, map_zoom * (1.20 ** event.y)))
                 else:
                     defiler(-int(event.y * 45))
