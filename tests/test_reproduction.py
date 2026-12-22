@@ -191,7 +191,7 @@ def test_manual_tribes_can_be_created_in_the_same_climatic_zone():
     world = MondeDynamique2D()
     world.obstacles = []
     first = world.ajouter_nouvelle_tribu((105.0, 205.0))
-    second = world.ajouter_nouvelle_tribu((165.0, 205.0))
+    second = world.ajouter_nouvelle_tribu((180.0, 205.0))
     assert first is not None
     assert second is not None
     assert world.zone_at(first.home).id == world.zone_at(second.home).id
