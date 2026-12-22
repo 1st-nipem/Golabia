@@ -469,11 +469,16 @@ class MondeDynamique2D:
         for _ in range(max(2, int(nombre_fondateurs))):
             genes = genome_fondateur.genes.copy()
             for gene in genes_physiques:
-                ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
-                genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
-            genes["nb_sommets"] = genes["courbure"] = 1.0
+                if gene not in genes_fondateurs:
+                    ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
+                    genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
+            if "nb_sommets" not in genes_fondateurs:
+                genes["nb_sommets"] = 1.0
+            if "courbure" not in genes_fondateurs:
+                genes["courbure"] = 1.0
             for gene in genes_sociaux:
-                genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
+                if gene not in genes_fondateurs:
+                    genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
             agent = Agent(self.prochain_agent_id, genome=Genome(genes), pos=position)
             self.prochain_agent_id += 1
             self.agents.append(agent)
