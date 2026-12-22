@@ -717,7 +717,8 @@ class MondeDynamique2D:
     def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None):
         retour = [INVERSE_DIR[d] for d in reversed(chemin_aller)]
         phrase_nav = ["ALLER"] + mots_maj + ["HOME"] + chemin_aller + ["VOIR"] + mots_maj + ["RETOUR"] + retour + ["HOME", "EOS"]
-        self.memoire_nav.append(phrase_nav)
+        if chemin_aller:
+            self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
         if agent is not None:
             tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
@@ -845,7 +846,7 @@ class MondeDynamique2D:
 
     def _fonder_nouveaux_homes(self):
         """Déclenche une fondation dès qu'un petit groupe explore un territoire viable."""
-        if len(self.tribus) >= 6 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
+        if len(self.tribus) >= 20 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
             return
         for agent in self.agents:
             if not agent.est_vivant() or agent.mode not in ("EXPLORE", "RETOUR"):
@@ -1038,6 +1039,7 @@ class MondeDynamique2D:
         tribu_locale = next((t for t in self.tribus if t.id == agent.tribu_id), None)
         if tribu_locale is not None:
             tribu_locale.enregistrer_memoire(capteur, mots, [])
+            tribu_locale.apprendre("decor", cle, " ".join(mots))
         self._decor_nomme_tour = True
         self.logs.append(
             f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
@@ -1072,6 +1074,12 @@ class MondeDynamique2D:
             dist_home = float(np.linalg.norm(ag.pos - ag.home_pos))
             if dist_home <= HOME_RADIUS:
                 if ag.mode == "RETOUR":
+                    if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
+                        tribu_retour = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                        if tribu_retour is not None:
+                            tribu_retour.enregistrer_memoire(
+                                None, [], ["ALLER", "EXPLORATION", "HOME", "RETOUR", "EOS"]
+                            )
                     ag.emotions.sur_retour_home(succes_decouverte=ag.decouverte is not None)
                     if ag.decouverte:
                         obj_id, mots_dec, chemin, capteur_vec, type_dec = ag.decouverte
