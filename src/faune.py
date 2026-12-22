@@ -147,6 +147,9 @@ class AnimalFaune:
             self.cooldown_attaque -= 1
         cout_energie = (0.014 if self._dans_habitat_origine(monde) else 0.030) if self.carnivore else 0.008
         self.energie = max(0.0, self.energie - cout_energie)
+        # Un prédateur qui ne trouve plus de nourriture finit par s'affaiblir.
+        if self.carnivore and self.energie < 25.0:
+            self.sante = max(0.0, self.sante - 0.08)
 
         if self.carnivore:
             herbivores = [
