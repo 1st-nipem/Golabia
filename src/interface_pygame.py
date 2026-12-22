@@ -77,6 +77,7 @@ def run_pygame():
     running = True
     paused = False
     speed = 1.0
+    map_zoom = 1.0
     accumulator = 0
     selected_id = None
     context_menu = None
@@ -119,15 +120,15 @@ def run_pygame():
         return pygame.Rect(20, 20, width - PANEL_WIDTH - INFO_PANEL_WIDTH - 70, height - BOTTOM_HEIGHT - 40)
 
     def world_to_screen(pos, rect):
-        scale = min(rect.width, rect.height) / WORLD_SIZE
-        ox = rect.x + (rect.width - WORLD_SIZE * scale) / 2
-        oy = rect.y + (rect.height - WORLD_SIZE * scale) / 2
+        scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
+        ox = rect.centerx - WORLD_SIZE * scale / 2
+        oy = rect.centery - WORLD_SIZE * scale / 2
         return int(ox + float(pos[0]) * scale), int(oy + (WORLD_SIZE - float(pos[1])) * scale)
 
     def screen_to_world(point, rect):
-        scale = min(rect.width, rect.height) / WORLD_SIZE
-        ox = rect.x + (rect.width - WORLD_SIZE * scale) / 2
-        oy = rect.y + (rect.height - WORLD_SIZE * scale) / 2
+        scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
+        ox = rect.centerx - WORLD_SIZE * scale / 2
+        oy = rect.centery - WORLD_SIZE * scale / 2
         x = (point[0] - ox) / scale
         y = WORLD_SIZE - (point[1] - oy) / scale
         return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
@@ -790,20 +791,12 @@ def run_pygame():
         map_rect = map_rect_for(width, height)
         pygame.draw.rect(screen, MAP_BG, map_rect, border_radius=8)
         inner = map_rect.inflate(-26, -26)
-        scale = min(inner.width, inner.height) / WORLD_SIZE
-        ox = inner.x + (inner.width - WORLD_SIZE * scale) / 2
-        oy = inner.y + (inner.height - WORLD_SIZE * scale) / 2
-        world_area = pygame.Rect(int(ox), int(oy), int(WORLD_SIZE * scale), int(WORLD_SIZE * scale))
+        scale = min(inner.width, inner.height) / WORLD_SIZE * map_zoom
         prev_clip = screen.get_clip()
         screen.set_clip(map_rect)
         for zone in monde.zones:
             cz = world_to_screen(zone.centre, inner)
             pygame.draw.circle(screen, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
-        for tick in range(0, int(WORLD_SIZE) + 1, 10):
-            gx = world_area.x + int(tick * scale)
-            gy = world_area.y + int(tick * scale)
-            pygame.draw.line(screen, GRID, (gx, world_area.y), (gx, world_area.bottom), 1)
-            pygame.draw.line(screen, GRID, (world_area.x, gy), (world_area.right, gy), 1)
         for plante in monde.plantes:
             px, py = world_to_screen(plante.pos, inner)
             rayon_plante = max(2, int(plante.taille * scale))
@@ -1112,7 +1105,10 @@ def run_pygame():
                     ratio = (event.pos[1] - thumb.height / 2 - track.y) / max(1, track.height - thumb.height)
                     scroll_panneau[vue_panneau] = max(0, min(int(ratio * max_scroll), max_scroll))
             elif event.type == pygame.MOUSEWHEEL:
-                defiler(-int(event.y * 45))
+                if pygame.key.get_mods() & pygame.KMOD_CTRL:
+                    map_zoom = max(1.0, min(8.0, map_zoom * (1.20 ** event.y)))
+                else:
+                    defiler(-int(event.y * 45))
 
         if not paused:
             accumulator += int(dt * speed)
