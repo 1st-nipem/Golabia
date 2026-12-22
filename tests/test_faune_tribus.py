@@ -434,3 +434,14 @@ def test_predator_is_faster_and_spends_less_energy_in_its_birth_habitat():
 
 def test_world_map_has_four_times_the_previous_surface():
     assert WORLD_SIZE == 600.0
+
+
+def test_starving_carnivore_loses_health():
+    world = MondeDynamique2D()
+    world.faune.animaux = []
+    predator = AnimalFaune("starving", [40.0, 40.0], "canide", True)
+    predator.energie = 25.02
+    health_before = predator.sante
+    predator.mettre_a_jour(world)
+    assert predator.energie < 25.0
+    assert predator.sante < health_before
