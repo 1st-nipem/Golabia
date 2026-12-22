@@ -989,6 +989,73 @@ def run_pygame():
                     speed = max(0.25, speed / 2)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
+                    if creation_dialog:
+                        if creation_buttons.get("cancel") and creation_buttons["cancel"].collidepoint(event.pos):
+                            creation_dialog = None
+                            continue
+                        if creation_buttons.get("create") and creation_buttons["create"].collidepoint(event.pos):
+                            kind = creation_dialog["kind"]
+                            values = creation_dialog["values"]
+                            pos = creation_dialog["pos"]
+                            nouvel_element = None
+                            type_selection = kind
+                            libelle = creation_dialog["label"]
+                            if kind == "plante":
+                                nouvel_element = monde.ajouter_plante(pos)
+                                if nouvel_element:
+                                    nouvel_element.energie = float(values["energie"])
+                                    nouvel_element.taux_croissance = float(values["croissance"])
+                            elif kind in ("herbivore", "predateur"):
+                                nouvel_element = (monde.faune.ajouter_herbivore(monde, pos)
+                                                  if kind == "herbivore"
+                                                  else monde.faune.ajouter_predateur(monde, pos))
+                                if nouvel_element:
+                                    nouvel_element.energie = float(values["energie"])
+                                    nouvel_element.sante = float(values["sante"])
+                            elif kind == "obstacle":
+                                nouvel_element = monde.ajouter_obstacle(pos)
+                                if nouvel_element:
+                                    nouvel_element.rayon = float(values["rayon"])
+                                    nouvel_element.type = values["type"]
+                            elif kind == "objet":
+                                nouvel_element = monde.ajouter_objet(pos=pos, attributs=values.copy())
+                            elif kind == "tribu":
+                                nouvel_element = monde.ajouter_nouvelle_tribu(
+                                    pos, nombre_fondateurs=int(values["fondateurs"]),
+                                    home_radius=float(values["rayon_home"]),
+                                )
+                            if nouvel_element is None:
+                                status_message = "Création impossible à cet emplacement"
+                            elif kind == "tribu":
+                                selection = None
+                                selected_id = None
+                                status_message = f"Tribu {nouvel_element.nom} créée"
+                            else:
+                                identifiant = nouvel_element if kind == "objet" else nouvel_element.id
+                                selection = (("animal" if kind in ("herbivore", "predateur") else kind), identifiant)
+                                selected_id = identifiant if kind == "objet" else None
+                                status_message = f"{libelle} créé et sélectionné"
+                            creation_dialog = None
+                            continue
+                        for field_rect, field_key in creation_field_rects:
+                            if field_rect.collidepoint(event.pos):
+                                values = creation_dialog["values"]
+                                if field_key in ("forme", "couleur", "taille", "mouvement", "deplacement", "type"):
+                                    choices = {
+                                        "forme": ["rond", "carre", "triangle"],
+                                        "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
+                                        "taille": ["petit", "grand"],
+                                        "mouvement": ["statique", "oscille", "vibre"],
+                                        "deplacement": ["immobile", "lent", "rapide"],
+                                        "type": ["rocher", "eau"],
+                                    }[field_key]
+                                    values[field_key] = choices[(choices.index(values[field_key]) + 1) % len(choices)]
+                                else:
+                                    step = 1.0 if field_key in ("fondateurs", "rayon_home", "rayon") else 5.0
+                                    maximum = 20 if field_key == "fondateurs" else (40 if field_key in ("rayon_home", "rayon") else 150)
+                                    values[field_key] = min(maximum, float(values[field_key]) + step)
+                                break
+                        continue
                     if context_menu and context_menu.collidepoint(event.pos):
                         choice = event.pos[1] - context_menu.y
                         if context_world_pos is not None and 27 <= choice < 189:
