@@ -933,7 +933,7 @@ def run_pygame():
             overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
             overlay.fill((5, 8, 14, 175))
             screen.blit(overlay, (0, 0))
-            dialog = pygame.Rect(0, 0, 430, 590)
+            dialog = pygame.Rect(0, 0, 430, 640)
             dialog.center = (width // 2, height // 2)
             pygame.draw.rect(screen, (35, 42, 55), dialog, border_radius=10)
             pygame.draw.rect(screen, (115, 130, 152), dialog, 2, border_radius=10)
