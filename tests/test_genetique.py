@@ -50,3 +50,10 @@ def test_effective_vision_uses_day_and_night_genes():
 def test_object_shape_sensor_is_continuous():
     assert len(forme_sensorielle("triangle")) == 2
     assert forme_sensorielle("triangle")[0] < forme_sensorielle("carre")[0] < forme_sensorielle("rond")[0]
+
+
+def test_diet_gene_is_normalized_and_defaults_to_herbivore():
+    genome = Genome()
+    assert genome.get("regime_alimentaire") == 0.0
+    genome.set("regime_alimentaire", 1.4)
+    assert genome.get("regime_alimentaire") == 1.0

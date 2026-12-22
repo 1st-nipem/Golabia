@@ -104,6 +104,8 @@ def test_failed_kiklos_hunt_costs_energy_and_health():
     hunter.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     target.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     hunter.genome.set("agressivite", 1.0)
+    hunter.genome.set("regime_alimentaire", 1.0)
+    target.tribu_id = -1  # attaque intertribale : isoler le test du seuil de cohésion
     hunter.genome.set("force", 0.1)
     hunter.genome.set("taille", 0.1)
     target.genome.set("defense", 1.0)
@@ -228,6 +230,7 @@ def test_high_tribal_cohesion_prevents_intra_tribe_predation():
     hunter.pos = np.asarray([70.0, 70.0], dtype=np.float32)
     target.pos = np.asarray([72.0, 70.0], dtype=np.float32)
     hunter.genome.set("agressivite", 1.0)
+    hunter.genome.set("regime_alimentaire", 1.0)
     hunter.genome.set("cohesion_tribu", 1.0)
     hunter.genome.set("altruisme", 1.0)
     hunter.energie = 30.0
@@ -430,4 +433,4 @@ def test_predator_is_faster_and_spends_less_energy_in_its_birth_habitat():
 
 
 def test_world_map_has_four_times_the_previous_surface():
-    assert WORLD_SIZE == 300.0
+    assert WORLD_SIZE == 600.0

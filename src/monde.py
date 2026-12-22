@@ -98,10 +98,11 @@ class Zone:
         self.temperature = float(temperature)
         self.humidite = float(humidite)
         self.fertilite = float(fertilite)
-        r = 90 + 110 * self.temperature - 40 * self.humidite
-        g = 70 + 60 * self.humidite + 30 * (1.0 - self.temperature)
-        b = 210 - 130 * self.temperature - 60 * self.humidite
-        self.couleur = tuple(int(np.clip(v, 0, 255)) for v in (r, g, b))
+        palette = ((66, 139, 125), (190, 160, 83), (177, 112, 75),
+                   (72, 125, 82), (126, 151, 181), (174, 133, 91))
+        base = palette[int(zone_id) % len(palette)]
+        contraste = 0.82 + 0.28 * self.fertilite
+        self.couleur = tuple(int(np.clip(v * contraste, 0, 255)) for v in base)
 
 
 class Obstacle:
@@ -121,7 +122,7 @@ def generer_zones(nb_zones=NB_ZONES):
     """Génère les zones climatiques en grille 3x2 couvrant le monde."""
     zones = []
     cols, rows = 3, 2
-    rayon = math.hypot(WORLD_SIZE / cols, WORLD_SIZE / rows) * 0.85
+    rayon = math.hypot(WORLD_SIZE / (cols * 2), WORLD_SIZE / (rows * 2)) * 0.95
     idx = 0
     for r in range(rows):
         for c in range(cols):
@@ -208,7 +209,29 @@ class MondeDynamique2D:
         self.predateurs = []
         self.objets = []
         self._generer_objets()
-        self.agents = [Agent(i) for i in range(self.parametres_initiaux["kiklos"])]
+        genome_fondateur = Genome.aleatoire()
+        genes_physiques = ("vitesse_max", "perception_radius", "tolerance_temperature",
+            "tolerance_humidite", "longevite", "metabolisme", "vision_jour", "vision_nuit",
+            "chronotype", "duree_repos", "lieu_repos", "couleur_peau", "nb_sommets",
+            "courbure", "taille", "force", "defense", "regime_alimentaire")
+        genome_fondateur.set("chronotype", 0.10)
+        genome_fondateur.set("regime_alimentaire", 0.10)
+        genome_fondateur.set("nb_sommets", 1.0)
+        genome_fondateur.set("courbure", 1.0)
+        genes_sociaux = ("confiance", "curiosite", "calme", "sociabilite", "taux_apprentissage",
+                         "memoire", "agressivite", "altruisme", "cohesion_tribu")
+        agents_fondateurs = []
+        for i in range(self.parametres_initiaux["kiklos"]):
+            genes = genome_fondateur.genes.copy()
+            for gene in genes_physiques:
+                ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
+                genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
+            genes["chronotype"] = Genome._borne(0.10 + random.gauss(0.0, 0.015))
+            genes["nb_sommets"] = genes["courbure"] = 1.0
+            for gene in genes_sociaux:
+                genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
+            agents_fondateurs.append(Agent(i, genome=Genome(genes)))
+        self.agents = agents_fondateurs
         self.prochain_agent_id = len(self.agents)
         self.faune = Faune(
             self,
@@ -221,10 +244,7 @@ class MondeDynamique2D:
         ):
             # Tous les Kiklos initiaux forment une seule tribu.
             membres = list(self.agents)
-            # La tribu fondatrice commence avec une morphologie circulaire.
-            for agent in membres:
-                agent.genome.set("nb_sommets", 1.0)
-                agent.genome.set("courbure", 1.0)
+            # La morphologie fondatrice est commune ; seules de petites variations subsistent.
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
             self.tribus.append(Tribu(
@@ -410,6 +430,36 @@ class MondeDynamique2D:
         self.obstacles.append(obstacle)
         return obstacle
 
+    def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3):
+        """Crée une tribu indépendante avec un petit groupe aux traits aléatoires."""
+        position = np.clip(np.asarray(pos, dtype=np.float32), 12.0, WORLD_SIZE - 12.0)
+        if not self.position_libre(position, marge=HOME_RADIUS):
+            return None
+        if any(float(np.linalg.norm(position - tribu.home)) < DISTANCE_MIN_HOMES_TRIBUS
+               for tribu in self.tribus) or len(self.tribus) >= 20:
+            return None
+        hue = random.random()
+        rgb = colorsys.hsv_to_rgb(hue, 0.62, 0.88)
+        couleur = tuple(int(channel * 255) for channel in rgb)
+        tribu = Tribu(self.prochaine_tribu_id, couleur=couleur, home=position,
+                      signature=tuple(random.random() for _ in range(3)))
+        self.prochaine_tribu_id += 1
+        tribu.capacite = CAPACITE_TRIBU
+        for _ in range(max(2, int(nombre_fondateurs))):
+            genome = Genome.aleatoire()
+            genome.set("regime_alimentaire", random.random())
+            agent = Agent(self.prochain_agent_id, genome=genome, pos=position)
+            self.prochain_agent_id += 1
+            self.agents.append(agent)
+            self.registre_agents[agent.id] = agent
+            tribu.accueillir(agent)
+        signatures = [agent.signature_sociale() for agent in self.agents if agent.tribu_id == tribu.id]
+        if signatures:
+            tribu.signature = tuple(np.mean(signatures, axis=0))
+        self.tribus.append(tribu)
+        self.logs.append(f"[T{self.tour}] Nouvelle tribu créée : {tribu.nom}")
+        return tribu
+
     def predateur_percu(self, agent):
         """Détecte un prédateur proche sans confondre les objets d'apprentissage avec une menace."""
         predateurs = list(self.predateurs) + list(self.faune.predateurs)
@@ -590,6 +640,8 @@ class MondeDynamique2D:
         gagnant = self._priorite_recolte.get(plante.id)
         if gagnant is not None and gagnant != agent.id:
             return 0.0
+        if agent.genome.get("regime_alimentaire") >= 0.92:
+            return 0.0
         gain = plante.recolter()
         if gain <= 0.0:
             return 0.0
@@ -662,11 +714,15 @@ class MondeDynamique2D:
                 mots[idx] = self.nouveau_mot_2_lettres()
         return mots
 
-    def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller):
+    def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None):
         retour = [INVERSE_DIR[d] for d in reversed(chemin_aller)]
         phrase_nav = ["ALLER"] + mots_maj + ["HOME"] + chemin_aller + ["VOIR"] + mots_maj + ["RETOUR"] + retour + ["HOME", "EOS"]
         self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
+        if agent is not None:
+            tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            if tribu is not None:
+                tribu.enregistrer_memoire(capteur_vec, mots_maj, phrase_nav)
 
     def _echanger_lexiques(self):
         """Les rencontres diffusent lexiques et rumeurs, et favorisent les liens inter-tribaux."""
@@ -831,6 +887,7 @@ class MondeDynamique2D:
                 generation=tribu_origine.generation + 1,
             )
             self.prochaine_tribu_id += 1
+            nouvelle.heriter_lexique(tribu_origine)
             self.tribus.append(nouvelle)
             for membre in candidats:
                 tribu_origine.retirer(membre.id)
@@ -864,7 +921,8 @@ class MondeDynamique2D:
                 chasseur.cooldown_predation -= 1
             if (chasseur.cooldown_predation > 0
                     or chasseur.energie > SEUIL_FAMINE_PREDATION
-                    or chasseur.genome.get("agressivite") < 0.78):
+                    or chasseur.genome.get("regime_alimentaire") < 0.25
+                    or chasseur.genome.get("agressivite") < 0.78 - 0.30 * chasseur.genome.get("regime_alimentaire")):
                 continue
 
             puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
@@ -977,6 +1035,9 @@ class MondeDynamique2D:
             "pos": (float(pos_cible[0]), float(pos_cible[1])),
         }
         self.memoire_visuelle.append((capteur, mots))
+        tribu_locale = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+        if tribu_locale is not None:
+            tribu_locale.enregistrer_memoire(capteur, mots, [])
         self._decor_nomme_tour = True
         self.logs.append(
             f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
@@ -1023,7 +1084,14 @@ class MondeDynamique2D:
                                     "capteur": capteur_vec,
                                     "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                 }
-                                self.enregistrer_apprentissage(mots_dec, capteur_vec, chemin)
+                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                if tribu_locale:
+                                    for categorie, attribut, mot in zip(
+                                        ("forme", "couleur", "taille", "mouvement", "deplacement"),
+                                        (f_n, c_n, t_n, m_n, d_n), mots_dec,
+                                    ):
+                                        tribu_locale.apprendre(categorie, attribut, mot)
+                                self.enregistrer_apprentissage(mots_dec, capteur_vec, chemin, agent=ag)
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] ZERO-SHOT IA : '{' '.join(mots_dec)}'")
                         else:
@@ -1047,7 +1115,7 @@ class MondeDynamique2D:
                                         (f_n, c_n, t_n, m_n, d_n), mots_valides,
                                     ):
                                         tribu_locale.apprendre(categorie, attribut, mot)
-                                self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin)
+                                self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin, agent=ag)
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
                                 self.rumeurs.remove(rumeur_trouvee)
