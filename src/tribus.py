@@ -9,6 +9,20 @@ import numpy as np
 from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU, SEUIL_DENSITE_TRIBU
 
 
+class _BoundedList(list):
+    """Liste à capacité maximale qui conserve la compatibilité des listes."""
+
+    def __init__(self, maxlen, iterable=()):
+        self.maxlen = max(1, int(maxlen))
+        super().__init__(iterable[-self.maxlen:])
+
+    def append(self, item):
+        super().append(item)
+        overflow = len(self) - self.maxlen
+        if overflow > 0:
+            del self[:overflow]
+
+
 _SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa", "lu", "me", "vi", "so", "na", "re", "zu", "fa")
 
 
@@ -34,8 +48,8 @@ class Tribu:
         self.lexique_partage = self.lexique
         # Identifiants étrangers -> noms attribués par cette culture.
         self.noms_individus = {}
-        self.memoire_visuelle = []
-        self.memoire_nav = []
+        self.memoire_visuelle = _BoundedList(128)
+        self.memoire_nav = _BoundedList(128)
         self.capacite = CAPACITE_TRIBU
         self.pression_surpopulation = 0.0
 
