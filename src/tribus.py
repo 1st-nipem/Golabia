@@ -14,13 +14,28 @@ class _BoundedList(list):
 
     def __init__(self, maxlen, iterable=()):
         self.maxlen = max(1, int(maxlen))
-        super().__init__(iterable[-self.maxlen:])
+        super().__init__(list(iterable)[-self.maxlen:])
 
-    def append(self, item):
-        super().append(item)
+    def _borner(self):
         overflow = len(self) - self.maxlen
         if overflow > 0:
             del self[:overflow]
+
+    def append(self, item):
+        super().append(item)
+        self._borner()
+
+    def extend(self, items):
+        super().extend(items)
+        self._borner()
+
+    def insert(self, index, item):
+        super().insert(index, item)
+        self._borner()
+
+    def __iadd__(self, items):
+        self.extend(items)
+        return self
 
 
 _SYLLABES = ("ka", "lo", "mi", "ra", "tu", "ve", "no", "sa", "ki", "do", "ze", "pa", "lu", "me", "vi", "so", "na", "re", "zu", "fa")
