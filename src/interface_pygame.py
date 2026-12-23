@@ -1289,13 +1289,23 @@ def run_pygame():
                     defiler(-int(event.y * 45))
 
         if not paused:
+            # Évite le "spiral of death" : un frame lent ne doit pas déclencher
+            # une rafale illimitée de tours qui bloque à nouveau la boucle UI.
+            dt = min(dt, 100)
             accumulator += int(dt * speed)
-            while accumulator >= STEP_INTERVAL_MS:
+            max_steps_per_frame = 3
+            steps = 0
+            while accumulator >= STEP_INTERVAL_MS and steps < max_steps_per_frame:
                 monde.step()
                 historique_observatoire.append(_snapshot_observatoire(monde))
                 if len(historique_observatoire) > 180:
                     del historique_observatoire[:-180]
                 accumulator -= STEP_INTERVAL_MS
+                steps += 1
+            # Si le retard dépasse le budget de cette frame, on abandonne
+            # les intervalles complets en attente mais on conserve le reliquat.
+            if steps == max_steps_per_frame and accumulator >= STEP_INTERVAL_MS:
+                accumulator %= STEP_INTERVAL_MS
         draw()
 
     pygame.quit()
