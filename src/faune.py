@@ -6,6 +6,18 @@ import random
 
 import numpy as np
 
+
+def _distance_sq(a, b):
+    """Distance euclidienne au carré 2D, sans tableau NumPy temporaire."""
+    dx = float(a[0]) - float(b[0])
+    dy = float(a[1]) - float(b[1])
+    return dx * dx + dy * dy
+
+
+def _distance(a, b):
+    return math.sqrt(_distance_sq(a, b))
+
+
 from src.constantes import (
     BONUS_DEFENSE_COMBAT,
     COUT_ATTAQUE_RATEE,
@@ -60,7 +72,7 @@ class AnimalFaune:
 
     def _deplacer_vers(self, cible, monde, vitesse=None):
         vecteur = np.asarray(cible, dtype=np.float32) - self.pos
-        distance = float(np.linalg.norm(vecteur))
+        distance = math.hypot(float(vecteur[0]), float(vecteur[1]))
         if distance <= 1e-6:
             return
         pas = min(distance, self._vitesse_locale(monde) if vitesse is None else vitesse)
@@ -72,7 +84,7 @@ class AnimalFaune:
 
     def _fuir(self, menace, monde):
         vecteur = self.pos - np.asarray(menace, dtype=np.float32)
-        distance = float(np.linalg.norm(vecteur))
+        distance = math.hypot(float(vecteur[0]), float(vecteur[1]))
         if distance <= 1e-6:
             vecteur = self._direction_aleatoire()
         else:
@@ -92,9 +104,9 @@ class AnimalFaune:
             return False
         plante = min(
             plantes_disponibles,
-            key=lambda p: float(np.linalg.norm(p.pos - self.pos)),
+            key=lambda p: _distance_sq(p.pos, self.pos),
         )
-        distance = float(np.linalg.norm(plante.pos - self.pos))
+        distance = _distance(self.pos, plante.pos)
         if distance <= self.rayon + 2.5:
             gain = float(plante.recolter(self.valeur_nutritive))
             if gain > 0.0:
@@ -158,10 +170,10 @@ class AnimalFaune:
             ]
             proie = min(
                 herbivores,
-                key=lambda animal: float(np.linalg.norm(animal.pos - self.pos)),
+                key=lambda animal: _distance_sq(animal.pos, self.pos),
                 default=None,
             )
-            if proie is not None and float(np.linalg.norm(proie.pos - self.pos)) < 42.0:
+            if proie is not None and _distance_sq(proie.pos, self.pos) < 42.0 ** 2:
                 self.cible_id = proie.id
                 self._attaquer_herbivore(proie, monde)
                 return
@@ -169,7 +181,7 @@ class AnimalFaune:
             # En l'absence de proie animale, le carnivore peut chasser un Kiklos.
             # Il commence à poursuivre avant l'épuisement, puis attaque au contact.
             vivants = [agent for agent in monde.agents if agent.est_vivant()]
-            cible = min(vivants, key=lambda a: float(np.linalg.norm(a.pos - self.pos)), default=None)
+            cible = min(vivants, key=lambda a: _distance_sq(a.pos, self.pos), default=None)
             if cible is not None and self.energie < 95.0:
                 self.cible_id = str(cible.id)
                 self._attaquer_agent(cible, monde)
@@ -177,17 +189,17 @@ class AnimalFaune:
         else:
             menaces = [
                 agent for agent in monde.agents
-                if float(np.linalg.norm(agent.pos - self.pos)) < RAYON_FUITE_ANIMAL
+                if _distance_sq(agent.pos, self.pos) < RAYON_FUITE_ANIMAL ** 2
             ]
             if menaces:
-                menace = min(menaces, key=lambda agent: float(np.linalg.norm(agent.pos - self.pos)))
+                menace = min(menaces, key=lambda agent: _distance_sq(agent.pos, self.pos))
                 self._fuir(menace.pos, monde)
                 return
             if self._manger_plante_proche(monde):
                 return
 
         self.cible_id = None
-        if random.random() < 0.035 or np.linalg.norm(self.vel) < 0.1:
+        if random.random() < 0.035 or math.hypot(float(self.vel[0]), float(self.vel[1])) < 0.1:
             self.vel = self._direction_aleatoire()
         nouvelle = self.pos + self.vel * self._vitesse_locale(monde)
         if (nouvelle[0] < 4.0 or nouvelle[0] > WORLD_SIZE - 4.0
@@ -196,7 +208,7 @@ class AnimalFaune:
             self.vel = self._direction_aleatoire()
         else:
             self.pos = nouvelle
-        if not self.carnivore and float(np.linalg.norm(self.pos - HOME_POS)) < 13.0:
+        if not self.carnivore and _distance_sq(self.pos, HOME_POS) < 13.0 ** 2:
             self.vel = self._direction_aleatoire()
 
 
@@ -223,7 +235,7 @@ class Faune:
                     random.uniform(8.0, WORLD_SIZE - 8.0),
                     random.uniform(8.0, WORLD_SIZE - 8.0),
                 ], dtype=np.float32)
-                if np.linalg.norm(candidate - HOME_POS) > 18.0 and monde.position_libre(candidate, marge=3.0):
+                if _distance_sq(candidate, HOME_POS) > 18.0 ** 2 and monde.position_libre(candidate, marge=3.0):
                     position = candidate
                     break
         if position is None:
