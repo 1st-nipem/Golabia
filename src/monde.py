@@ -1323,7 +1323,7 @@ class MondeDynamique2D:
                         ag.pos = nouvelle_pos
                 else:
                     vect_home = ag.home_pos - ag.pos
-                    norm = np.linalg.norm(vect_home)
+                    norm = math.hypot(float(vect_home[0]), float(vect_home[1]))
                     if norm > 0.1:
                         ag.pos += (vect_home / norm) * min(AGENT_STEP_SIZE, norm)
             elif ag.mode == "VERIFIE":
