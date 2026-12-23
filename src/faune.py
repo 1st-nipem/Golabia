@@ -8,7 +8,6 @@ import numpy as np
 
 
 def _distance_sq(a, b):
-    """Distance euclidienne au carré 2D, sans tableau NumPy temporaire."""
     dx = float(a[0]) - float(b[0])
     dy = float(a[1]) - float(b[1])
     return dx * dx + dy * dy
@@ -16,7 +15,6 @@ def _distance_sq(a, b):
 
 def _distance(a, b):
     return math.sqrt(_distance_sq(a, b))
-
 
 from src.constantes import (
     BONUS_DEFENSE_COMBAT,
@@ -96,10 +94,18 @@ class AnimalFaune:
 
     def _manger_plante_proche(self, monde):
         """Un herbivore cherche activement la plante la plus proche et ne prélève qu'une ration."""
-        plantes_disponibles = [
-            p for p in monde.plantes
-            if p.energie > ENERGIE_MIN_PLANTE + 1.0
-        ]
+        monde._assurer_grilles_a_jour()
+        if self.energie >= 98.0 or not monde.plantes:
+            return False
+        rayon_recherche = 24.0
+        plantes_disponibles = []
+        while not plantes_disponibles and rayon_recherche <= WORLD_SIZE * 2.0:
+            plantes_disponibles = [
+                p for p in monde.grille_plantes.proches(self.pos, rayon_recherche)
+                if p.energie > ENERGIE_MIN_PLANTE + 1.0
+                and _distance_sq(p.pos, self.pos) <= rayon_recherche ** 2
+            ]
+            rayon_recherche *= 2.0
         if not plantes_disponibles or self.energie >= 98.0:
             return False
         plante = min(
@@ -155,6 +161,7 @@ class AnimalFaune:
         self.cooldown_attaque = 18
 
     def mettre_a_jour(self, monde):
+        monde._assurer_grilles_a_jour()
         if self.cooldown_attaque > 0:
             self.cooldown_attaque -= 1
         cout_energie = (0.014 if self._dans_habitat_origine(monde) else 0.030) if self.carnivore else 0.008
@@ -165,8 +172,9 @@ class AnimalFaune:
 
         if self.carnivore:
             herbivores = [
-                animal for animal in monde.faune.herbivores
-                if animal is not self and animal.sante > 0.0 and animal.energie > 0.0
+                animal for animal in monde.grille_faune.proches(self.pos, 45.0)
+                if not animal.carnivore and animal is not self
+                and animal.sante > 0.0 and animal.energie > 0.0
             ]
             proie = min(
                 herbivores,
@@ -180,7 +188,15 @@ class AnimalFaune:
 
             # En l'absence de proie animale, le carnivore peut chasser un Kiklos.
             # Il commence à poursuivre avant l'épuisement, puis attaque au contact.
-            vivants = [agent for agent in monde.agents if agent.est_vivant()]
+            vivants = []
+            rayon_recherche = 24.0
+            while not vivants and rayon_recherche <= WORLD_SIZE * 2.0:
+                vivants = [
+                    agent for agent in monde.grille_agents.proches(self.pos, rayon_recherche)
+                    if agent.est_vivant()
+                    and _distance_sq(agent.pos, self.pos) <= rayon_recherche ** 2
+                ]
+                rayon_recherche *= 2.0
             cible = min(vivants, key=lambda a: _distance_sq(a.pos, self.pos), default=None)
             if cible is not None and self.energie < 95.0:
                 self.cible_id = str(cible.id)
@@ -188,7 +204,7 @@ class AnimalFaune:
                 return
         else:
             menaces = [
-                agent for agent in monde.agents
+                agent for agent in monde.grille_agents.proches(self.pos, RAYON_FUITE_ANIMAL + 3.0)
                 if _distance_sq(agent.pos, self.pos) < RAYON_FUITE_ANIMAL ** 2
             ]
             if menaces:
@@ -217,6 +233,8 @@ class Faune:
 
     def __init__(self, monde, nb_herbivores=NB_HERBIVORES, nb_predateurs=NB_PREDATEURS_FAUNE):
         self.animaux = []
+        self._herbivores = []
+        self._predateurs = []
         self.prochain_id = 0
         for index in range(nb_herbivores):
             self._ajouter(monde, "herbivore", False, index)
@@ -247,7 +265,19 @@ class Faune:
         )
         self.prochain_id += 1
         self.animaux.append(animal)
+        (self._predateurs if carnivore else self._herbivores).append(animal)
+        grille_faune = getattr(monde, "grille_faune", None)
+        if grille_faune is not None:
+            grille_faune.ajouter(animal, animal.pos)
         return animal
+
+    def retirer(self, animal):
+        """Retire un animal des collections et de l'index spatial."""
+        if animal in self.animaux:
+            self.animaux.remove(animal)
+        for collection in (getattr(self, "_herbivores", []), getattr(self, "_predateurs", [])):
+            if animal in collection:
+                collection.remove(animal)
 
     def ajouter_herbivore(self, monde, pos):
         """Ajoute un herbivore à la position cliquée."""
@@ -259,19 +289,29 @@ class Faune:
 
     @property
     def predateurs(self):
-        return [animal for animal in self.animaux if animal.carnivore]
+        return self._predateurs
 
     @property
     def herbivores(self):
-        return [animal for animal in self.animaux if not animal.carnivore]
+        return self._herbivores
 
     def mettre_a_jour(self, monde):
-        for animal in list(self.animaux):
-            if animal in self.animaux:
-                animal.mettre_a_jour(monde)
+        self._herbivores = [
+            animal for animal in self.animaux
+            if not animal.carnivore and animal.energie > 0.0 and animal.sante > 0.0
+        ]
+        self._predateurs = [
+            animal for animal in self.animaux
+            if animal.carnivore and animal.energie > 0.0 and animal.sante > 0.0
+        ]
+        for animal in tuple(self.animaux):
+            animal.mettre_a_jour(monde)
         self.animaux = [
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
         ]
+        animaux_vivants_ids = {id(animal) for animal in self.animaux}
+        self._herbivores = [a for a in self._herbivores if id(a) in animaux_vivants_ids]
+        self._predateurs = [a for a in self._predateurs if id(a) in animaux_vivants_ids]
         # Pas de réapparition automatique : les animaux doivent naître, être
         # introduits par l'utilisateur ou être réellement reproduits.
