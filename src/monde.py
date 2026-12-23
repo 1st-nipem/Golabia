@@ -31,6 +31,36 @@ def _distance(a, b):
 def _distance_generale(a, b):
     return math.hypot(*(float(a[i]) - float(b[i]) for i in range(len(a))))
 
+
+class _BoundedList(list):
+    """Liste à capacité maximale, conservant l'API et les tranches des listes."""
+
+    def __init__(self, maxlen, iterable=()):
+        self.maxlen = max(1, int(maxlen))
+        super().__init__(list(iterable)[-self.maxlen:])
+
+    def _borner(self):
+        overflow = len(self) - self.maxlen
+        if overflow > 0:
+            del self[:overflow]
+
+    def append(self, item):
+        super().append(item)
+        self._borner()
+
+    def extend(self, items):
+        super().extend(items)
+        self._borner()
+
+    def insert(self, index, item):
+        super().insert(index, item)
+        self._borner()
+
+    def __iadd__(self, items):
+        self.extend(items)
+        return self
+
+
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
@@ -308,13 +338,13 @@ class MondeDynamique2D:
         self.dictionnaire_objets = {}
         self.dictionnaire_elements = {}
         self._decor_nomme_tour = False
-        self.prototypes_sensoriels = []
+        self.prototypes_sensoriels = _BoundedList(256)
         self.lexique_emergent = {
             "forme": {}, "couleur": {}, "taille": {}, "mouvement": {}, "deplacement": {}
         }
-        self.memoire_visuelle = []
-        self.memoire_nav = []
-        self.logs = []
+        self.memoire_visuelle = _BoundedList(256)
+        self.memoire_nav = _BoundedList(128)
+        self.logs = _BoundedList(2000)
         self.nb_zero_shot = 0
         self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
         self.optimizer = torch.optim.Adam(self.cerveau.parameters(), lr=0.008)
