@@ -5,6 +5,7 @@ Le moteur MondeDynamique2D reste celui du module de simulation existant.
 from __future__ import annotations
 
 import math
+import random
 import sys
 from collections import OrderedDict
 import pygame
@@ -40,6 +41,58 @@ RED = (213, 82, 82)
 AGENT_COLORS = [(230, 55, 91), (55, 175, 112), (65, 112, 220),
                 (235, 137, 54), (145, 82, 190)]
 SHAPE_NAMES = {"rond": "circle", "carre": "square", "triangle": "triangle"}
+
+
+def randomiser_valeurs_creation(kind, values, rng=None):
+    """Randomise les paramètres d'un nouvel élément, sans modifier son effectif."""
+    rng = rng or random
+    choix = {
+        "objet": {
+            "forme": ["rond", "carre", "triangle"],
+            "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
+            "taille": ["petit", "grand"],
+            "mouvement": ["statique", "oscille", "vibre"],
+            "deplacement": ["immobile", "lent", "rapide"],
+        },
+        "obstacle": {"type": ["rocher", "eau"]},
+        "tribu": {
+            "couleur_tribu": ["ambre", "bleu", "vert", "violet", "rouge", "gris"],
+            "gene_chronotype": ["diurne", "crépusculaire", "nocturne"],
+            "gene_regime_alimentaire": ["herbivore", "omnivore", "carnivore"],
+        },
+    }
+    plages = {
+        "plante": {
+            "energie": (30.0, 200.0, 1),
+            "croissance": (0.10, 1.00, 2),
+            "taille": (1.0, 8.0, 2),
+        },
+        "herbivore": {
+            "energie": (20.0, 100.0, 1), "sante": (40.0, 100.0, 1),
+            "rayon": (1.0, 5.0, 2), "taille": (0.4, 1.8, 2),
+            "vitesse": (0.4, 1.8, 2), "fuite": (0.0, 1.0, 2),
+            "nutrition": (5.0, 40.0, 1),
+        },
+        "predateur": {
+            "energie": (20.0, 100.0, 1), "sante": (40.0, 100.0, 1),
+            "rayon": (1.0, 5.0, 2), "taille": (0.4, 1.8, 2),
+            "vitesse": (0.4, 1.8, 2), "fuite": (0.0, 1.0, 2),
+            "nutrition": (5.0, 40.0, 1),
+        },
+        "obstacle": {"rayon": (4.0, 40.0, 1)},
+        "tribu": {"rayon_home": (4.0, 40.0, 1)},
+    }
+    for key in tuple(values):
+        if key == "fondateurs":
+            continue
+        if key in choix.get(kind, {}):
+            values[key] = rng.choice(choix[kind][key])
+        elif key in plages.get(kind, {}):
+            minimum, maximum, decimals = plages[kind][key]
+            values[key] = round(rng.uniform(minimum, maximum), decimals)
+        elif key.startswith("gene_"):
+            values[key] = round(rng.uniform(0.0, 1.0), 2)
+    return values
 
 
 def _snapshot_observatoire(monde):
@@ -1043,13 +1096,16 @@ def run_pygame():
             screen.set_clip(old_clip)
             by = dialog.bottom - 48
             creation_buttons = {
-                "create": pygame.Rect(dialog.right - 190, by, 172, 34),
-                "cancel": pygame.Rect(dialog.x + 18, by, 125, 34),
+                "cancel": pygame.Rect(dialog.x + 18, by, 105, 34),
+                "random": pygame.Rect(dialog.centerx - 52, by, 104, 34),
+                "create": pygame.Rect(dialog.right - 140, by, 122, 34),
             }
             pygame.draw.rect(screen, RED, creation_buttons["cancel"], border_radius=5)
+            pygame.draw.rect(screen, BLUE, creation_buttons["random"], border_radius=5)
             pygame.draw.rect(screen, GREEN, creation_buttons["create"], border_radius=5)
-            draw_text(screen, "Cancel", creation_buttons["cancel"].x + 38, by + 8, TEXT, tiny)
-            draw_text(screen, "Create", creation_buttons["create"].x + 58, by + 8, TEXT, tiny)
+            draw_text(screen, "Cancel", creation_buttons["cancel"].x + 27, by + 8, TEXT, tiny)
+            draw_text(screen, "Random", creation_buttons["random"].x + 27, by + 8, TEXT, tiny)
+            draw_text(screen, "Create", creation_buttons["create"].x + 36, by + 8, TEXT, tiny)
         pygame.display.flip()
 
     while running:
@@ -1090,6 +1146,12 @@ def run_pygame():
                     if creation_dialog:
                         if creation_buttons.get("cancel") and creation_buttons["cancel"].collidepoint(event.pos):
                             creation_dialog = None
+                            continue
+                        if creation_buttons.get("random") and creation_buttons["random"].collidepoint(event.pos):
+                            randomiser_valeurs_creation(
+                                creation_dialog["kind"], creation_dialog["values"]
+                            )
+                            status_message = "Paramètres aléatoires générés"
                             continue
                         if creation_buttons.get("create") and creation_buttons["create"].collidepoint(event.pos):
                             kind = creation_dialog["kind"]
