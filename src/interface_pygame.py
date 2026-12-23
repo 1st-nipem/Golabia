@@ -221,7 +221,12 @@ def run_pygame():
 
         content_top = tab_y + 44
         ch = max(0, height - content_top)
-        cst = pygame.Surface((width, 6000), pygame.SRCALPHA)
+        scroll_precedent = min(
+            scroll_panneau.get(vue_panneau, 0),
+            max(0, contenu_hauteur.get(vue_panneau, 0) - ch),
+        )
+        hauteur_precedente = max(ch, contenu_hauteur.get(vue_panneau, ch))
+        cst = pygame.Surface((width, hauteur_precedente), pygame.SRCALPHA)
         px = 18  # coordonnées horizontales relatives au panneau
         py = 0
         tribu_rows = []
@@ -543,39 +548,42 @@ def run_pygame():
                 ]
                 repli = tribu.id in tribus_repliees
                 row_rect = pygame.Rect(px, py, width - 42, 22)
-                tribu_rows.append((row_rect, tribu.id))
-                pygame.draw.rect(cst, (39, 47, 60), row_rect, border_radius=4)
-                draw_text(cst, "▸" if repli else "▾", px + 4, py + 3, TEXT, tiny)
-                pygame.draw.circle(cst, tribu.couleur, (px + 24, py + 11), 5)
-                draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
-                compte = f"{len(vivants)} vivants / {len(membres)} total"
-                compte_img = cached_render(tiny, compte, True, MUTED)
-                cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
+                tribu_visible = py + 22 >= scroll_precedent and py <= scroll_precedent + ch
+                if tribu_visible:
+                    tribu_rows.append((row_rect, tribu.id))
+                    pygame.draw.rect(cst, (39, 47, 60), row_rect, border_radius=4)
+                    draw_text(cst, "▸" if repli else "▾", px + 4, py + 3, TEXT, tiny)
+                    pygame.draw.circle(cst, tribu.couleur, (px + 24, py + 11), 5)
+                    draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
+                    compte = f"{len(vivants)} vivants / {len(membres)} total"
+                    compte_img = cached_render(tiny, compte, True, MUTED)
+                    cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
                 py += 27
                 if repli:
                     continue
                 for agent in membres:
-                    vivant = agent.est_vivant()
-                    color = agent.couleur_lignee if vivant else MUTED
-                    pygame.draw.circle(cst, color, (px + 7, py + 6), 4)
-                    etat = agent.mode if vivant else "MORT"
-                    ligne_kiklos = pygame.Rect(px, py - 2, width - 42, 17)
-                    kiklos_rows.append((ligne_kiklos, agent.id))
-                    draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {etat}",
-                              px + 17, py, TEXT if vivant else MUTED, tiny)
-                    py += 15
-                    emo = agent.emotions
-                    emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
-                    draw_text(cst, emotional_line, px + 17, py, MUTED, tiny)
-                    py += 15
-                    parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
-                    draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
-                              px + 17, py, MUTED, tiny)
-                    py += 19
+                    ligne_debut = py
+                    kiklos_visible = ligne_debut + 49 >= scroll_precedent and ligne_debut <= scroll_precedent + ch
+                    if kiklos_visible:
+                        vivant = agent.est_vivant()
+                        color = agent.couleur_lignee if vivant else MUTED
+                        pygame.draw.circle(cst, color, (px + 7, py + 6), 4)
+                        etat = agent.mode if vivant else "MORT"
+                        ligne_kiklos = pygame.Rect(px, py - 2, width - 42, 17)
+                        kiklos_rows.append((ligne_kiklos, agent.id))
+                        draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {etat}",
+                                  px + 17, py, TEXT if vivant else MUTED, tiny)
+                        emo = agent.emotions
+                        emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
+                        draw_text(cst, emotional_line, px + 17, py + 15, MUTED, tiny)
+                        parents = "+".join(str(parent_id + 1) for parent_id in agent.parents) or "fondateur"
+                        draw_text(cst, f"Energie {agent.energie:.0f} Santé {agent.sante:.0f} Âge {agent.age}/{agent.longevite} P:{parents}",
+                                  px + 17, py + 30, MUTED, tiny)
+                    py += 49
                 py += 5
 
         # Barre de défilement verticale du panneau.
-        contenu_hauteur[vue_panneau] = max(contenu_hauteur.get(vue_panneau, 0), min(py + 24, 5990))
+        contenu_hauteur[vue_panneau] = py + 24
         max_scroll = max(0, contenu_hauteur[vue_panneau] - ch)
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
         scroll = scroll_panneau[vue_panneau]
@@ -614,8 +622,9 @@ def run_pygame():
                 kiklos_hitboxes.append((rect_ecran, agent_id))
         old_clip = surface.get_clip()
         surface.set_clip(pygame.Rect(x, content_top, width, ch))
-        if ch > 0:
-            surface.blit(cst, (x, content_top), pygame.Rect(0, scroll, width, min(ch, 6000 - scroll)))
+        hauteur_source = max(0, min(ch, cst.get_height() - scroll))
+        if hauteur_source > 0:
+            surface.blit(cst, (x, content_top), pygame.Rect(0, scroll, width, hauteur_source))
         dessiner_scrollbar(surface, x, width, content_top, ch, max_scroll)
         surface.set_clip(old_clip)
 
