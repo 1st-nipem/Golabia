@@ -41,12 +41,17 @@ class VisionLanguageBrain(nn.Module):
     def decrire_perception(self, capteur_vec, dictionnaire_objets, seuil_confiance=0.72):
         if len(dictionnaire_objets) < 3:
             return None, 0.0
-        mots_valides_set = set()
-        for d in dictionnaire_objets.values():
-            for m in d["mots"]:
-                mots_valides_set.add(m)
+        mots_valides = sorted({
+            mot for entree in dictionnaire_objets.values()
+            for mot in entree["mots"] if mot in TOKEN_TO_ID
+        })
+        if not mots_valides:
+            return None, 0.0
+        valid_ids = torch.tensor(
+            [TOKEN_TO_ID[mot] for mot in mots_valides], dtype=torch.long
+        )
         self.eval()
-        vis_tensor = torch.tensor([capteur_vec], dtype=torch.float32)
+        vis_tensor = torch.as_tensor([capteur_vec], dtype=torch.float32)
         tokens = [TOKEN_TO_ID["BOS"]]
         mots_predits = []
         confs = []
@@ -54,14 +59,11 @@ class VisionLanguageBrain(nn.Module):
             x = torch.tensor([tokens], dtype=torch.long)
             logits = self.forward_text(x, visual_vec=vis_tensor)[0, -1]
             probs = torch.softmax(logits, dim=-1)
-            meilleur_mot = None
-            meilleure_p = 0.0
-            for m in mots_valides_set:
-                p = probs[TOKEN_TO_ID[m]].item()
-                if p > meilleure_p:
-                    meilleure_p = p
-                    meilleur_mot = m
-            if meilleur_mot and meilleure_p >= seuil_confiance:
+            probabilites_valides = probs.index_select(0, valid_ids)
+            meilleur_index = int(probabilites_valides.argmax().item())
+            meilleure_p = float(probabilites_valides[meilleur_index].item())
+            meilleur_mot = mots_valides[meilleur_index]
+            if meilleure_p >= seuil_confiance:
                 mots_predits.append(meilleur_mot)
                 confs.append(meilleure_p)
                 tokens.append(TOKEN_TO_ID[meilleur_mot])
@@ -69,35 +71,54 @@ class VisionLanguageBrain(nn.Module):
                 return None, meilleure_p
         return mots_predits, sum(confs) / len(confs)
 
-def entrainer_vlm(model, optimizer, paires_visuelles, phrases_nav, epochs=25):
+def entrainer_vlm(model, optimizer, paires_visuelles, phrases_nav, epochs=8):
+    """Entraîne le VLM sur des mini-fenêtres préconverties une seule fois."""
     if not paires_visuelles and not phrases_nav:
         return
-    model.train()
+
     criterion = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID["<PAD>"])
-    for _ in range(epochs):
+    vis_batch = None
+    data_v = None
+    data_n = None
+
+    if paires_visuelles:
+        vis_batch = torch.as_tensor(
+            [v for v, _ in paires_visuelles], dtype=torch.float32
+        )
+        seq_batch = [
+            [TOKEN_TO_ID["BOS"]]
+            + [TOKEN_TO_ID[m] for m in mots]
+            + [TOKEN_TO_ID["EOS"]]
+            for _, mots in paires_visuelles
+        ]
+        data_v = torch.tensor(seq_batch, dtype=torch.long)
+
+    if phrases_nav:
+        max_len = min(model.max_len, max(len(phrase) for phrase in phrases_nav))
+        batch_n = []
+        for phrase in phrases_nav:
+            ids = [TOKEN_TO_ID[token] for token in phrase[:max_len]]
+            ids += [TOKEN_TO_ID["<PAD>"]] * (max_len - len(ids))
+            batch_n.append(ids)
+        data_n = torch.tensor(batch_n, dtype=torch.long)
+
+    model.train()
+    for _ in range(max(1, int(epochs))):
         optimizer.zero_grad()
-        total_loss = 0.0
-        if paires_visuelles:
-            vis_batch = torch.tensor([v for v, _ in paires_visuelles], dtype=torch.float32)
-            seq_batch = []
-            for _, mots in paires_visuelles:
-                seq = [TOKEN_TO_ID["BOS"]] + [TOKEN_TO_ID[m] for m in mots] + [TOKEN_TO_ID["EOS"]]
-                seq_batch.append(seq)
-            data_v = torch.tensor(seq_batch, dtype=torch.long)
+        total_loss = None
+        if data_v is not None:
             logits_v = model.forward_text(data_v[:, :-1], visual_vec=vis_batch)
-            loss_v = criterion(logits_v[:, 1:, :].reshape(-1, VOCAB_SIZE), data_v[:, 1:].reshape(-1))
-            total_loss = total_loss + loss_v
-        if phrases_nav:
-            max_len = min(model.max_len, max(len(p) for p in phrases_nav))
-            batch_n = []
-            for p in phrases_nav:
-                ids = [TOKEN_TO_ID[t] for t in p[:max_len]]
-                ids += [TOKEN_TO_ID["<PAD>"]] * (max_len - len(ids))
-                batch_n.append(ids)
-            data_n = torch.tensor(batch_n, dtype=torch.long)
+            loss_v = criterion(
+                logits_v[:, 1:, :].reshape(-1, VOCAB_SIZE),
+                data_v[:, 1:].reshape(-1),
+            )
+            total_loss = loss_v
+        if data_n is not None:
             logits_n = model.forward_text(data_n[:, :-1], visual_vec=None)
-            loss_n = criterion(logits_n.reshape(-1, VOCAB_SIZE), data_n[:, 1:].reshape(-1))
-            total_loss = total_loss + loss_n
-        if isinstance(total_loss, torch.Tensor):
+            loss_n = criterion(
+                logits_n.reshape(-1, VOCAB_SIZE), data_n[:, 1:].reshape(-1)
+            )
+            total_loss = loss_n if total_loss is None else total_loss + loss_n
+        if total_loss is not None:
             total_loss.backward()
             optimizer.step()
