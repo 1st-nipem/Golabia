@@ -39,6 +39,9 @@ class Agent:
         self.chronotype = self.genome.chronotype
         self.lieu_repos = "HOME"
         self.tours_repos = 0
+        self.energie_recuperee_repos = 0.0
+        # Vocabulaire réellement acquis par cet individu, distinct du lexique tribal.
+        self.lexique_personnel = {}
         self.pression_surpopulation = 0.0
         self.tribus_reconnues = set()
         self.rumeurs_connues = set()
@@ -70,9 +73,15 @@ class Agent:
         return 0.15 <= lumiere <= 0.75
 
     def recuperer(self):
+        """Récupération lente, limitée à 50 % de l'énergie max par séjour au repos."""
         energie_avant = self.energie
         sante_avant = self.sante
-        self.energie = min(ENERGIE_MAX, self.energie + RECUPERATION_ENERGIE_REPOS)
+        disponible = max(0.0, ENERGIE_MAX_RECUPERATION_PAR_REPOS - self.energie_recuperee_repos)
+        manque = max(0.0, ENERGIE_MAX - self.energie)
+        gain_brut = min(RECUPERATION_ENERGIE_REPOS, disponible, manque)
+        self.energie_recuperee_repos += gain_brut
+        # Le métabolisme continue pendant le repos : le gain net reste modeste.
+        self.energie = min(ENERGIE_MAX, max(0.0, self.energie + gain_brut - COUT_FAIM_PAR_TOUR))
         self.sante = min(SANTE_MAX, self.sante + RECUPERATION_SANTE_REPOS)
         return self.energie - energie_avant, self.sante - sante_avant
 
@@ -87,6 +96,7 @@ class Agent:
         self.trajet_planifie = []
         self.decouverte = None
         self.tours_repos = 0
+        self.energie_recuperee_repos = 0.0
         self.mode = "REPOS"
 
 
@@ -745,13 +755,31 @@ class MondeDynamique2D:
                 mots[idx] = self.nouveau_mot_2_lettres()
         return mots
 
-    def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None):
+    def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None,
+                                  attributs=None, origine="appris"):
         retour = [INVERSE_DIR[d] for d in reversed(chemin_aller)]
         phrase_nav = ["ALLER"] + mots_maj + ["HOME"] + chemin_aller + ["VOIR"] + mots_maj + ["RETOUR"] + retour + ["HOME", "EOS"]
         if chemin_aller:
             self.memoire_nav.append(phrase_nav)
         self.memoire_visuelle.append((capteur_vec, mots_maj))
         if agent is not None:
+            if attributs:
+                categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+                for categorie, attribut, mot in zip(categories, attributs, mots_maj):
+                    entrees = agent.lexique_personnel.setdefault(categorie, {})
+                    cle = str(attribut)
+                    entree = entrees.get(cle)
+                    if entree is None:
+                        entrees[cle] = {
+                            "mot": str(mot), "origine": str(origine),
+                            "rencontres": 1, "maitrise": 0.25,
+                        }
+                    else:
+                        entree["mot"] = str(mot)
+                        entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
+                        entree["maitrise"] = min(
+                            1.0, float(entree.get("maitrise", 0.25)) + 0.25
+                        )
             tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             if tribu is not None:
                 tribu.enregistrer_memoire(
@@ -1194,7 +1222,8 @@ class MondeDynamique2D:
                                         (f_n, c_n, t_n, m_n, d_n), mots_dec,
                                     ):
                                         tribu_locale.apprendre(categorie, attribut, mot)
-                                self.enregistrer_apprentissage(mots_dec, capteur_vec, chemin, agent=ag)
+                                self.enregistrer_apprentissage(mots_dec, capteur_vec, chemin, agent=ag,
+                                                               attributs=obj_info["attributs"], origine="découvert")
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] ZERO-SHOT IA : '{' '.join(mots_dec)}'")
                         else:
@@ -1218,7 +1247,8 @@ class MondeDynamique2D:
                                         (f_n, c_n, t_n, m_n, d_n), mots_valides,
                                     ):
                                         tribu_locale.apprendre(categorie, attribut, mot)
-                                self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin, agent=ag)
+                                self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin, agent=ag,
+                                                               attributs=(f_n, c_n, t_n, m_n, d_n), origine="transmis")
                                 nouvelle_donnee = True
                                 self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
                                 self.rumeurs.remove(rumeur_trouvee)
@@ -1246,7 +1276,10 @@ class MondeDynamique2D:
                         ag.emotions.sur_repos_home()
                         ag.tours_repos += 1
                         ag.recuperer()
-                        if ag.tours_repos >= ag.duree_repos and ag.peut_se_reveiller(self.luminosite()):
+                        repos_minimum = max(6, int(ag.duree_repos * 0.35))
+                        repos_suffisant = ag.energie >= 70.0 or ag.tours_repos >= ag.duree_repos
+                        if (ag.tours_repos >= repos_minimum and repos_suffisant
+                                and ag.peut_se_reveiller(self.luminosite())):
                             ag.tours_repos = 0
                             rumeurs_dispo = [
                                 r for r in self.rumeurs
