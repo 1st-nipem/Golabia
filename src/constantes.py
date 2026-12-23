@@ -10,7 +10,7 @@ HOME_POS = np.array([300.0, 300.0], dtype=np.float32)
 HOME_RADIUS = 7.0
 PERCEPTION_RADIUS = 11.0
 AGENT_STEP_SIZE = 9.5
-NUM_AGENTS = 5
+NUM_AGENTS = 6
 NUM_OBJECTS = 1
 MODE_COULEURS_MONDE = "MULTICOLORE"
 
@@ -76,7 +76,7 @@ SEUIL_CLIMAT_EXTREME = 0.30     # écart à 0.5 considéré comme extrême
 GAIN_FERTILITE_PAR_PAS = 0.05   # gain passif proportionnel à la fertilité de la zone
 
 # --- Phase 3 : flore régénérative ---
-NB_PLANTES = 3
+NB_PLANTES = 100
 ENERGIE_MAX_PLANTE = 100.0
 ENERGIE_MIN_PLANTE = 10.0
 CROISSANCE_PLANTE_BASE = 0.45
