@@ -205,6 +205,8 @@ class Faune:
 
     def __init__(self, monde, nb_herbivores=NB_HERBIVORES, nb_predateurs=NB_PREDATEURS_FAUNE):
         self.animaux = []
+        self._predateurs = []
+        self._herbivores = []
         self.prochain_id = 0
         for index in range(nb_herbivores):
             self._ajouter(monde, "herbivore", False, index)
@@ -235,6 +237,7 @@ class Faune:
         )
         self.prochain_id += 1
         self.animaux.append(animal)
+        (self._predateurs if carnivore else self._herbivores).append(animal)
         return animal
 
     def ajouter_herbivore(self, monde, pos):
@@ -247,19 +250,29 @@ class Faune:
 
     @property
     def predateurs(self):
-        return [animal for animal in self.animaux if animal.carnivore]
+        return self._predateurs
 
     @property
     def herbivores(self):
-        return [animal for animal in self.animaux if not animal.carnivore]
+        return self._herbivores
 
     def mettre_a_jour(self, monde):
-        for animal in list(self.animaux):
-            if animal in self.animaux:
-                animal.mettre_a_jour(monde)
+        # Un seul filtrage par tour, partagé par tous les prédateurs.
+        self._herbivores = [
+            animal for animal in self.animaux
+            if not animal.carnivore and animal.energie > 0.0 and animal.sante > 0.0
+        ]
+        self._predateurs = [
+            animal for animal in self.animaux
+            if animal.carnivore and animal.energie > 0.0 and animal.sante > 0.0
+        ]
+        for animal in tuple(self.animaux):
+            animal.mettre_a_jour(monde)
         self.animaux = [
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
         ]
+        self._herbivores = [a for a in self._herbivores if a in self.animaux]
+        self._predateurs = [a for a in self._predateurs if a in self.animaux]
         # Pas de réapparition automatique : les animaux doivent naître, être
         # introduits par l'utilisateur ou être réellement reproduits.

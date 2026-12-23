@@ -215,6 +215,7 @@ class MondeDynamique2D:
         self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
         self.zones = generer_zones()
+        self.zones_par_id = {zone.id: zone for zone in self.zones}
         self.obstacles = generer_obstacles(self.zones, nb_total=self.parametres_initiaux["obstacles"])
         self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=self.parametres_initiaux["plantes"])
         self.prochain_id_plante = len(self.plantes) + 1
@@ -267,6 +268,7 @@ class MondeDynamique2D:
             self.tribus[-1].capacite = self.parametres_initiaux["capacite_tribu"]
             for agent in membres:
                 self.tribus[-1].accueillir(agent)
+        self.tribus_par_id = {tribu.id: tribu for tribu in self.tribus}
         self.prochaine_tribu_id = len(self.tribus)
         self._dernier_essaimage_tour = -DELAI_ESSAIMAGE
         # Registre permanent : contrairement à self.agents, il conserve aussi les Kiklos morts.
@@ -363,7 +365,7 @@ class MondeDynamique2D:
         self.agents.append(enfant)
         self.registre_agents[enfant.id] = enfant
         tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
-        tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
+        tribu = self.tribus_par_id.get(tribu_parent.tribu_id, self.tribus[0])
         tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
         self.logs.append(
@@ -383,7 +385,7 @@ class MondeDynamique2D:
         registre = getattr(self, "registre_agents", {})
         if tribu_id is None:
             return len(registre)
-        tribu = next((t for t in self.tribus if t.id == tribu_id), None)
+        tribu = self.tribus_par_id.get(tribu_id)
         return len(getattr(tribu, "membres_historiques", ())) if tribu else 0
 
     def zone_at(self, pos):
@@ -498,6 +500,7 @@ class MondeDynamique2D:
         if signatures:
             tribu.signature = tuple(np.mean(signatures, axis=0))
         self.tribus.append(tribu)
+        self.tribus_par_id[tribu.id] = tribu
         self.logs.append(f"[T{self.tour}] Nouvelle tribu créée : {tribu.nom}")
         return tribu
 
@@ -673,7 +676,10 @@ class MondeDynamique2D:
         """Fait pousser la flore en fonction du climat et de la lumière."""
         lumiere = self.luminosite()
         for plante in self.plantes:
-            zone = self.zone_at(plante.pos)
+            zone = self.zones_par_id.get(plante.zone_id)
+            if zone is None:
+                zone = self.zone_at(plante.pos)
+                plante.zone_id = zone.id
             plante.mettre_a_jour(zone, lumiere)
 
     def recolter_plante(self, agent, plante):
@@ -780,7 +786,7 @@ class MondeDynamique2D:
                         entree["maitrise"] = min(
                             1.0, float(entree.get("maitrise", 0.25)) + 0.25
                         )
-            tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            tribu = self.tribus_par_id.get(agent.tribu_id)
             if tribu is not None:
                 tribu.enregistrer_memoire(
                     capteur_vec, mots_maj, phrase_nav if chemin_aller else []
@@ -800,8 +806,8 @@ class MondeDynamique2D:
                 if intertribale:
                     self._nommer_kiklos_etranger(premier, second)
                     self._nommer_kiklos_etranger(second, premier)
-                    tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
-                    tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
+                    tribu_a = self.tribus_par_id.get(premier.tribu_id)
+                    tribu_b = self.tribus_par_id.get(second.tribu_id)
                     if tribu_a and tribu_b:
                         avant_a = sum(len(v) for v in tribu_a.lexique.values())
                         avant_b = sum(len(v) for v in tribu_b.lexique.values())
@@ -872,7 +878,7 @@ class MondeDynamique2D:
             (parent_a, parent_b),
             key=lambda parent: parent.genome.get("cohesion_tribu"),
         )
-        tribu = next((t for t in self.tribus if t.id == parent_social.tribu_id), None)
+        tribu = self.tribus_par_id.get(parent_social.tribu_id)
         if tribu is not None:
             tribu.accueillir(enfant)
         self._metissages_tour.add(paire)
@@ -967,13 +973,16 @@ class MondeDynamique2D:
         """Les agents apprennent à identifier les signatures des groupes proches."""
         for agent in self.agents:
             agent.tribus_reconnues.add(agent.tribu_id)
+            signature = agent.signature_sociale()
             for tribu in self.tribus:
+                if tribu.id in agent.tribus_reconnues or not tribu.reconnait(signature, seuil=0.65):
+                    continue
                 if any(
                     autre.id != agent.id
                     and autre.tribu_id == tribu.id
                     and float(np.linalg.norm(autre.pos - agent.pos)) <= 22.0
                     for autre in self.agents
-                ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
+                ):
                     agent.tribus_reconnues.add(tribu.id)
 
     def _nommer_kiklos_etranger(self, observateur, cible):
@@ -981,7 +990,7 @@ class MondeDynamique2D:
         if observateur.tribu_id is None or cible.tribu_id is None or observateur.tribu_id == cible.tribu_id:
             return None
         nom = observateur.noms_kiklos_connus.get(cible.id)
-        tribu = next((t for t in self.tribus if t.id == observateur.tribu_id), None)
+        tribu = self.tribus_par_id.get(observateur.tribu_id)
         if nom is None and tribu is not None:
             nom = tribu.noms_individus.get(cible.id)
             if nom is None:
@@ -1158,7 +1167,7 @@ class MondeDynamique2D:
             "pos": (float(pos_cible[0]), float(pos_cible[1])),
         }
         self.memoire_visuelle.append((capteur, mots))
-        tribu_locale = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+        tribu_locale = self.tribus_par_id.get(agent.tribu_id)
         if tribu_locale is not None:
             tribu_locale.enregistrer_memoire(capteur, mots, [])
             tribu_locale.apprendre("decor", cle, " ".join(mots))
@@ -1178,7 +1187,7 @@ class MondeDynamique2D:
         for tribu in self.tribus:
             tribu.mettre_a_jour_pression()
         for agent in self.agents:
-            tribu_agent = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            tribu_agent = self.tribus_par_id.get(agent.tribu_id)
             agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
         self._mettre_a_jour_reconnaissance_tribale()
         self._resoudre_rencontres_agressives()
@@ -1198,7 +1207,7 @@ class MondeDynamique2D:
             if dist_home <= ag.home_radius:
                 if ag.mode == "RETOUR":
                     if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
-                        tribu_retour = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                        tribu_retour = self.tribus_par_id.get(ag.tribu_id)
                         if tribu_retour is not None:
                             tribu_retour.enregistrer_memoire(
                                 None, [], ["ALLER", "EXPLORATION", "HOME", "RETOUR", "EOS"]
@@ -1215,7 +1224,7 @@ class MondeDynamique2D:
                                     "capteur": capteur_vec,
                                     "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                 }
-                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                tribu_locale = self.tribus_par_id.get(ag.tribu_id)
                                 if tribu_locale:
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
@@ -1240,7 +1249,7 @@ class MondeDynamique2D:
                                 self.lexique_emergent["taille"][t_n] = mots_valides[2]
                                 self.lexique_emergent["mouvement"][m_n] = mots_valides[3]
                                 self.lexique_emergent["deplacement"][d_n] = mots_valides[4]
-                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                tribu_locale = self.tribus_par_id.get(ag.tribu_id)
                                 if tribu_locale:
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
@@ -1419,7 +1428,7 @@ class MondeDynamique2D:
         if agents_morts:
             morts_uniques = {id(agent) for agent in agents_morts}
             for agent in agents_morts:
-                tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+                tribu = self.tribus_par_id.get(agent.tribu_id)
                 if tribu:
                     tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
