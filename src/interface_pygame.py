@@ -1292,9 +1292,10 @@ def run_pygame():
             accumulator += int(dt * speed)
             while accumulator >= STEP_INTERVAL_MS:
                 monde.step()
-                historique_observatoire.append(_snapshot_observatoire(monde))
-                if len(historique_observatoire) > 180:
-                    del historique_observatoire[:-180]
+                if monde.tour % 5 == 0:
+                    historique_observatoire.append(_snapshot_observatoire(monde))
+                    if len(historique_observatoire) > 180:
+                        del historique_observatoire[:-180]
                 accumulator -= STEP_INTERVAL_MS
         draw()
 

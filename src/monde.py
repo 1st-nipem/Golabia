@@ -1180,7 +1180,9 @@ class MondeDynamique2D:
         for agent in self.agents:
             tribu_agent = next((t for t in self.tribus if t.id == agent.tribu_id), None)
             agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
-        self._mettre_a_jour_reconnaissance_tribale()
+        # La reconnaissance collective évolue plus lentement que les déplacements.
+        if self.tour % 5 == 0:
+            self._mettre_a_jour_reconnaissance_tribale()
         self._resoudre_rencontres_agressives()
         self._tenter_predation_kiklos()
         nouvelle_donnee = False
@@ -1431,5 +1433,6 @@ class MondeDynamique2D:
                 self.memoire_nav[-14:],
                 epochs=25,
             )
-        self._fonder_nouveaux_homes()
+        if self.tour % 10 == 0:
+            self._fonder_nouveaux_homes()
         self.tenter_reproduction()
