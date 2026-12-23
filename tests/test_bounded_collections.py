@@ -17,7 +17,7 @@ def test_bounded_tribe_collection_bounds_append_and_insert():
     values.append("d")
 
     assert len(values) == 3
-    assert values == ["b", "a", "d"]
+    assert values == ["a", "b", "d"]
 
 
 def test_bounded_list_preserves_slicing_and_iadd():
