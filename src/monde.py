@@ -1130,35 +1130,45 @@ class MondeDynamique2D:
         for plante in self.plantes:
             cle = f"DECOR_{plante.id}"
             if cle not in self.dictionnaire_elements and visible(plante.pos):
-                candidats.append((plante.pos, cle, f"plante ({plante.id})", self._capteur_element(
-                    [c / 255.0 for c in plante.couleur], min(1.0, plante.taille / 4.5))))
+                candidats.append((
+                    plante.pos, cle, f"plante ({plante.id})",
+                    [c / 255.0 for c in plante.couleur],
+                    min(1.0, plante.taille / 4.5), 0.0, 0.0,
+                ))
         for animal in self.faune.animaux:
             cle = f"DECOR_ANIMAL_{animal.id}"
             if cle not in self.dictionnaire_elements and visible(animal.pos):
                 couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
-                candidats.append((animal.pos, cle, f"faune {animal.espece}", self._capteur_element(
-                    couleur, min(1.0, animal.taille / 1.5),
-                    mouv=0.90 if animal.carnivore else 0.45, depl=0.85)))
+                candidats.append((
+                    animal.pos, cle, f"faune {animal.espece}", couleur,
+                    min(1.0, animal.taille / 1.5),
+                    0.90 if animal.carnivore else 0.45, 0.85,
+                ))
         for ob in self.obstacles:
             cle = f"DECOR_OBSTACLE_{ob.id}"
             if cle not in self.dictionnaire_elements and visible(ob.pos):
                 couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
-                candidats.append((ob.pos, cle, f"obstacle {ob.type}", self._capteur_element(
-                    couleur, min(1.0, ob.rayon / 9.0))))
+                candidats.append((
+                    ob.pos, cle, f"obstacle {ob.type}", couleur,
+                    min(1.0, ob.rayon / 9.0), 0.0, 0.0,
+                ))
         for zone in self.zones:
             cle = f"DECOR_ZONE_{zone.id}"
             if cle in self.dictionnaire_elements:
                 continue
             dist_zone = float(np.linalg.norm(agent.pos - zone.centre))
             if dist_zone <= max(portee, zone.rayon * 0.45):
-                candidats.append((zone.centre, cle, f"zone {zone.nom}", self._capteur_element(
-                    [c / 255.0 for c in zone.couleur], 1.0)))
+                candidats.append((
+                    zone.centre, cle, f"zone {zone.nom}",
+                    [c / 255.0 for c in zone.couleur], 1.0, 0.0, 0.0,
+                ))
         if not candidats:
             return
-        pos_cible, cle, categorie, capteur = min(
+        pos_cible, cle, categorie, couleur, taille_norm, mouv, depl = min(
             candidats,
             key=lambda item: float(np.linalg.norm(np.asarray(item[0], dtype=np.float32) - agent.pos)),
         )
+        capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl)
         mots = self.composer_phrase_5_mots(capteur)
         self.dictionnaire_elements[cle] = {
             "mots": mots,
@@ -1394,15 +1404,19 @@ class MondeDynamique2D:
                     else:
                         ag.mode = "RETOUR"
             # Récolte automatique au contact : la flore constitue la réserve d'énergie.
-            if ag.energie < ENERGIE_MAX:
-                plantes_proches = sorted(
-                    self.plantes,
+            if ag.energie < ENERGIE_MAX and ag.genome.get("regime_alimentaire") < 0.92:
+                plante_proche = min(
+                    (
+                        plante for plante in self.plantes
+                        if plante.energie > ENERGIE_MIN_PLANTE
+                        and self._priorite_recolte.get(plante.id) in (None, ag.id)
+                        and float(np.linalg.norm(ag.pos - plante.pos)) <= DISTANCE_RECOLTE
+                    ),
                     key=lambda plante: float(np.linalg.norm(ag.pos - plante.pos)),
+                    default=None,
                 )
-                for plante in plantes_proches:
-                    if np.linalg.norm(ag.pos - plante.pos) <= DISTANCE_RECOLTE:
-                        if self.recolter_plante(ag, plante) > 0.0:
-                            break
+                if plante_proche is not None:
+                    self.recolter_plante(ag, plante_proche)
             # Effets de zone : coût de déplacement climatique, gain selon fertilité.
             zone = self.zone_at(ag.pos)
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
