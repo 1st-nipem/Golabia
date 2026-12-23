@@ -289,6 +289,7 @@ class MondeDynamique2D:
         self._dernier_essaimage_tour = -DELAI_ESSAIMAGE
         # Registre permanent : contrairement à self.agents, il conserve aussi les Kiklos morts.
         self.registre_agents = {agent.id: agent for agent in self.agents}
+        self.enfants_par_parent = {}
         self.rumeurs = []
         self._priorite_recolte = {}
         self._metissages_tour = set()
@@ -381,6 +382,8 @@ class MondeDynamique2D:
         self.prochain_agent_id += 1
         self.agents.append(enfant)
         self.registre_agents[enfant.id] = enfant
+        for parent_id in enfant.parents:
+            self.enfants_par_parent.setdefault(parent_id, set()).add(enfant.id)
         tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
         tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
         tribu.accueillir(enfant)
@@ -887,6 +890,8 @@ class MondeDynamique2D:
         self.prochain_agent_id += 1
         self.agents.append(enfant)
         self.registre_agents[enfant.id] = enfant
+        for parent_id in enfant.parents:
+            self.enfants_par_parent.setdefault(parent_id, set()).add(enfant.id)
         parent_social = max(
             (parent_a, parent_b),
             key=lambda parent: parent.genome.get("cohesion_tribu"),

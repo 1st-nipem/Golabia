@@ -97,6 +97,9 @@ def run_pygame():
     contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
     drag_scrollbar = False
+    infos_cache = {"key": None, "rows": []}
+    fond_statique = None
+    fond_statique_key = None
     historique_observatoire = [_snapshot_observatoire(monde)]
     parametres_edites = dict(monde.parametres_initiaux)
     parametres_hitboxes = {}
@@ -312,7 +315,9 @@ def run_pygame():
                                 if grand and grand.id not in {a.id for a in grands_parents}:
                                     grands_parents.append(grand)
                         enfants = sorted(
-                            (a for a in registre.values() if agent_cible.id in a.parents),
+                            (registre[child_id] for child_id in
+                             getattr(monde, "enfants_par_parent", {}).get(agent_cible.id, ())
+                             if child_id in registre),
                             key=lambda a: a.id,
                         )
                         niveaux = [
@@ -626,7 +631,7 @@ def run_pygame():
             return (meilleure[1], meilleure[2])
         return ("zone", monde.zone_at(world_pos).id)
 
-    def infos_du_element_selectionne():
+    def _calculer_infos_du_element_selectionne():
         if not selection:
             return []
         type_e, ident = selection
@@ -662,17 +667,19 @@ def run_pygame():
                 if parent is not None
                 for grand_id in parent.parents
             })
-            fratrie = sorted(
-                autre.id for autre in registre.values()
-                if autre.id != agent.id and set(autre.parents).intersection(agent.parents)
-            )
-            enfants = sorted(
-                autre.id for autre in registre.values() if agent.id in autre.parents
-            )
-            petits_enfants = sorted(
-                petit.id for enfant_id in enfants
-                for petit in registre.values() if enfant_id in petit.parents
-            )
+            enfants_par_parent = getattr(monde, "enfants_par_parent", {})
+            fratrie = sorted({
+                frere_id
+                for parent_id in agent.parents
+                for frere_id in enfants_par_parent.get(parent_id, ())
+                if frere_id != agent.id
+            })
+            enfants = sorted(enfants_par_parent.get(agent.id, ()))
+            petits_enfants = sorted({
+                petit_id
+                for enfant_id in enfants
+                for petit_id in enfants_par_parent.get(enfant_id, ())
+            })
             def famille(ids):
                 return ", ".join(f"K{identifiant + 1}" for identifiant in ids) if ids else "—"
             return [
@@ -764,6 +771,13 @@ def run_pygame():
             ]
         return []
 
+    def infos_du_element_selectionne():
+        cle = (id(monde), selection, monde.tour)
+        if infos_cache["key"] != cle:
+            infos_cache["rows"] = _calculer_infos_du_element_selectionne()
+            infos_cache["key"] = cle
+        return infos_cache["rows"]
+
     def draw_info_panel(surface, x, y, width, height):
         """Panneau indépendant à droite : fiche de l'élément sélectionné."""
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
@@ -843,9 +857,27 @@ def run_pygame():
         scale = min(inner.width, inner.height) / WORLD_SIZE * map_zoom
         prev_clip = screen.get_clip()
         screen.set_clip(map_rect)
-        for zone in monde.zones:
-            cz = world_to_screen(zone.centre, inner)
-            pygame.draw.circle(screen, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
+        nonlocal fond_statique, fond_statique_key
+        signature_obstacles = tuple(
+            (ob.id, float(ob.pos[0]), float(ob.pos[1]), float(ob.rayon), ob.type)
+            for ob in monde.obstacles
+        )
+        cle_fond = (screen.get_size(), tuple(map_rect), map_zoom, signature_obstacles)
+        if fond_statique is None or cle_fond != fond_statique_key:
+            fond_statique = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+            ancien_clip_fond = fond_statique.get_clip()
+            fond_statique.set_clip(map_rect)
+            for zone in monde.zones:
+                cz = world_to_screen(zone.centre, inner)
+                pygame.draw.circle(fond_statique, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
+            for ob in monde.obstacles:
+                oc = world_to_screen(ob.pos, inner)
+                couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
+                pygame.draw.circle(fond_statique, couleur_ob, oc, max(2, int(ob.rayon * scale)), 0)
+                pygame.draw.circle(fond_statique, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
+            fond_statique.set_clip(ancien_clip_fond)
+            fond_statique_key = cle_fond
+        screen.blit(fond_statique, (0, 0))
         for plante in monde.plantes:
             px, py = world_to_screen(plante.pos, inner)
             rayon_plante = max(2, int(plante.taille * scale))
@@ -857,11 +889,6 @@ def run_pygame():
             animal_radius = max(3, int(animal.rayon * scale))
             pygame.draw.circle(screen, animal_color, (ax, ay), animal_radius)
             pygame.draw.circle(screen, (35, 40, 48), (ax, ay), animal_radius, 1)
-        for ob in monde.obstacles:
-            oc = world_to_screen(ob.pos, inner)
-            couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
-            pygame.draw.circle(screen, couleur_ob, oc, max(2, int(ob.rayon * scale)), 0)
-            pygame.draw.circle(screen, (25, 30, 40), oc, max(2, int(ob.rayon * scale)), 1)
         for tribu in monde.tribus:
             home = world_to_screen(tribu.home, inner)
             rayon_territoire = max(8, int(RAYON_TERRITOIRE_TRIBU * scale))
