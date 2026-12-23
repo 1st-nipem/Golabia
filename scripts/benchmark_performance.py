@@ -43,13 +43,41 @@ def creer_monde(population, herbivores=10, predateurs=3):
 
 
 def mesurer_steps(population, tours):
+    import src.monde as module_monde
+
     monde = creer_monde(population)
-    durees = []
-    for _ in range(tours):
-        debut = time.perf_counter()
-        monde.step()
-        durees.append((time.perf_counter() - debut) * 1000.0)
-    return resume(durees)
+    durees_totales = []
+    durees_hors_vlm = []
+    durees_vlm = []
+    temps_vlm_tour = {"ms": 0.0}
+    entrainer_original = module_monde.entrainer_vlm
+
+    def entrainer_instrumente(*args, **kwargs):
+        debut_vlm = time.perf_counter()
+        try:
+            return entrainer_original(*args, **kwargs)
+        finally:
+            duree = (time.perf_counter() - debut_vlm) * 1000.0
+            durees_vlm.append(duree)
+            temps_vlm_tour["ms"] += duree
+
+    module_monde.entrainer_vlm = entrainer_instrumente
+    try:
+        for _ in range(tours):
+            temps_vlm_tour["ms"] = 0.0
+            debut = time.perf_counter()
+            monde.step()
+            duree_totale = (time.perf_counter() - debut) * 1000.0
+            durees_totales.append(duree_totale)
+            durees_hors_vlm.append(max(0.0, duree_totale - temps_vlm_tour["ms"]))
+    finally:
+        module_monde.entrainer_vlm = entrainer_original
+
+    return {
+        "step_incluant_vlm": resume(durees_totales),
+        "step_hors_vlm": resume(durees_hors_vlm),
+        "entrainement_vlm": resume(durees_vlm),
+    }
 
 
 def profiler_steps(population, tours, sortie):
