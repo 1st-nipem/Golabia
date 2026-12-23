@@ -272,7 +272,8 @@ class Faune:
             animal for animal in self.animaux
             if animal.energie > 0.0 and animal.sante > 0.0
         ]
-        self._herbivores = [a for a in self._herbivores if a in self.animaux]
-        self._predateurs = [a for a in self._predateurs if a in self.animaux]
+        animaux_vivants_ids = {id(animal) for animal in self.animaux}
+        self._herbivores = [a for a in self._herbivores if id(a) in animaux_vivants_ids]
+        self._predateurs = [a for a in self._predateurs if id(a) in animaux_vivants_ids]
         # Pas de réapparition automatique : les animaux doivent naître, être
         # introduits par l'utilisateur ou être réellement reproduits.
