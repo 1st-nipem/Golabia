@@ -14,6 +14,7 @@ from src.nourriture import Plante, generer_plantes
 from src.genetique import Genome, forme_sensorielle, crossover, muter
 from src.faune import Faune
 from src.tribus import Tribu
+from src.grille_spatiale import GrilleSpatiale
 
 
 def _distance_sq(a, b):
@@ -24,14 +25,11 @@ def _distance_sq(a, b):
 
 
 def _distance(a, b):
-    """Distance euclidienne 2D, sans allocation NumPy temporaire."""
     return math.sqrt(_distance_sq(a, b))
 
 
 def _distance_generale(a, b):
-    """Distance entre vecteurs de même dimension, calculée sans soustraction NumPy."""
     return math.hypot(*(float(a[i]) - float(b[i]) for i in range(len(a))))
-
 
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
@@ -42,7 +40,6 @@ class Agent:
         hue = self.genome.get("couleur_peau")
         rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
         self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
-        self._forme_locale = tuple(self.genome.points_forme(rayon=1.0))
         self.cooldown_reproduction = 0
         self.cooldown_predation = 0
         self.tribu_id = None
@@ -233,9 +230,16 @@ class MondeDynamique2D:
         self.parametres_initiaux["capacite_tribu"] = max(1, int(self.parametres_initiaux["capacite_tribu"]))
         self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
+        self._dans_step = False
+        self._initialisation_en_cours = False
         self.zones = generer_zones()
+        self.zones_par_id = {zone.id: zone for zone in self.zones}
         self.obstacles = generer_obstacles(self.zones, nb_total=self.parametres_initiaux["obstacles"])
         self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=self.parametres_initiaux["plantes"])
+        self.grille_plantes = GrilleSpatiale(24.0)
+        self.grille_plantes.reconstruire(self.plantes)
+        self.grille_obstacles = GrilleSpatiale(24.0)
+        self.grille_obstacles.reconstruire(self.obstacles)
         self.prochain_id_plante = len(self.plantes) + 1
         # Les animaux sont introduits manuellement depuis le menu contextuel.
         self.predateurs = []
@@ -264,12 +268,18 @@ class MondeDynamique2D:
                 genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
             agents_fondateurs.append(Agent(i, genome=Genome(genes)))
         self.agents = agents_fondateurs
+        self.grille_agents = GrilleSpatiale(24.0)
+        self.grille_agents.reconstruire(self.agents)
         self.prochain_agent_id = len(self.agents)
+        self._initialisation_en_cours = True
         self.faune = Faune(
             self,
             nb_herbivores=self.parametres_initiaux["herbivores"],
             nb_predateurs=self.parametres_initiaux["predateurs"],
         )
+        self.grille_faune = GrilleSpatiale(24.0)
+        self.grille_faune.reconstruire(self.faune.animaux)
+        self._initialisation_en_cours = False
         self.tribus = []
         for tribu_id, couleur in (
             (0, (218, 164, 75)),
@@ -286,6 +296,7 @@ class MondeDynamique2D:
             self.tribus[-1].capacite = self.parametres_initiaux["capacite_tribu"]
             for agent in membres:
                 self.tribus[-1].accueillir(agent)
+        self.tribus_par_id = {tribu.id: tribu for tribu in self.tribus}
         self.prochaine_tribu_id = len(self.tribus)
         self._dernier_essaimage_tour = -DELAI_ESSAIMAGE
         # Registre permanent : contrairement à self.agents, il conserve aussi les Kiklos morts.
@@ -303,7 +314,6 @@ class MondeDynamique2D:
         }
         self.memoire_visuelle = []
         self.memoire_nav = []
-        self._apprentissage_vlm_en_attente = False
         self.logs = []
         self.nb_zero_shot = 0
         self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
@@ -386,13 +396,22 @@ class MondeDynamique2D:
         for parent_id in enfant.parents:
             self.enfants_par_parent.setdefault(parent_id, set()).add(enfant.id)
         tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
-        tribu = next((t for t in self.tribus if t.id == tribu_parent.tribu_id), self.tribus[0])
+        tribu = self._tribu_par_id(tribu_parent.tribu_id, self.tribus[0])
         tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
         self.logs.append(
             f"[T{self.tour}] Naissance kiklos {enfant.id + 1} (G{generation}, {methode}, parents {noms_parents})"
         )
         return enfant
+
+    def _tribu_par_id(self, tribu_id, default=None):
+        """Accès O(1), avec resynchronisation si une tribu est ajoutée directement."""
+        tribu = self.tribus_par_id.get(tribu_id)
+        if tribu is None:
+            tribu = next((item for item in self.tribus if item.id == tribu_id), None)
+            if tribu is not None:
+                self.tribus_par_id[tribu_id] = tribu
+        return tribu if tribu is not None else default
 
     def compter_kiklos_vivants(self, tribu_id=None):
         """Compte exclusivement les Kiklos encore vivants, globalement ou par tribu."""
@@ -406,7 +425,7 @@ class MondeDynamique2D:
         registre = getattr(self, "registre_agents", {})
         if tribu_id is None:
             return len(registre)
-        tribu = next((t for t in self.tribus if t.id == tribu_id), None)
+        tribu = self._tribu_par_id(tribu_id)
         return len(getattr(tribu, "membres_historiques", ())) if tribu else 0
 
     def zone_at(self, pos):
@@ -425,9 +444,39 @@ class MondeDynamique2D:
             return 1.0 - (p - (jf - a)) / a
         return 0.0
 
+    def _assurer_grilles_a_jour(self):
+        """Synchronise les index pour les appels directs hors de Monde.step()."""
+        if self._dans_step or self._initialisation_en_cours:
+            return
+        self.grille_agents.reconstruire(self.agents)
+        self.grille_plantes.reconstruire(self.plantes)
+        self.grille_obstacles.reconstruire(self.obstacles)
+        if hasattr(self, "faune") and hasattr(self, "grille_faune"):
+            self.grille_faune.reconstruire(self.faune.animaux)
+            if hasattr(self.faune, "_herbivores"):
+                self.faune._herbivores = [a for a in self.faune.animaux if not a.carnivore]
+                self.faune._predateurs = [a for a in self.faune.animaux if a.carnivore]
+
     def position_libre(self, pos, marge=0.0):
-        """False si la position tombe dans un obstacle."""
-        return not any(ob.contient(pos, marge) for ob in self.obstacles)
+        """False si la position tombe dans un obstacle voisin de la cellule."""
+        self._assurer_grilles_a_jour()
+        rayon_max = max((ob.rayon for ob in self.obstacles), default=0.0) + float(marge)
+        obstacles = self.grille_obstacles.proches(pos, rayon_max)
+        return not any(ob.contient(pos, marge) for ob in obstacles)
+
+    def plantes_les_plus_proches(self, pos):
+        """Retourne les plantes à la distance minimale, sans parcourir la flore entière."""
+        self._assurer_grilles_a_jour()
+        rayon = 24.0
+        while rayon <= WORLD_SIZE * 2.0:
+            candidates = [
+                plante for plante in self.grille_plantes.proches(pos, rayon)
+                if _distance_sq(plante.pos, pos) <= rayon ** 2
+            ]
+            if candidates:
+                return candidates
+            rayon *= 2.0
+        return []
 
     def ajouter_plante(self, pos):
         """Ajoute une plante à la position demandée si le terrain est libre."""
@@ -450,6 +499,7 @@ class MondeDynamique2D:
         )
         self.prochain_id_plante += 1
         self.plantes.append(plante)
+        self.grille_plantes.ajouter(plante, plante.pos)
         return plante
 
     def ajouter_obstacle(self, pos):
@@ -465,6 +515,7 @@ class MondeDynamique2D:
         obstacle_id = max((ob.id for ob in self.obstacles), default=-1) + 1
         obstacle = Obstacle(obstacle_id, position, rayon, random.choice(OBSTACLE_TYPES))
         self.obstacles.append(obstacle)
+        self.grille_obstacles.ajouter(obstacle, obstacle.pos)
         return obstacle
 
     def ajouter_nouvelle_tribu(self, pos, nombre_fondateurs=3, home_radius=None, genes_fondateurs=None, couleur=None):
@@ -521,6 +572,7 @@ class MondeDynamique2D:
         if signatures:
             tribu.signature = tuple(np.mean(signatures, axis=0))
         self.tribus.append(tribu)
+        self.tribus_par_id[tribu.id] = tribu
         self.logs.append(f"[T{self.tour}] Nouvelle tribu créée : {tribu.nom}")
         return tribu
 
@@ -696,7 +748,10 @@ class MondeDynamique2D:
         """Fait pousser la flore en fonction du climat et de la lumière."""
         lumiere = self.luminosite()
         for plante in self.plantes:
-            zone = self.zone_at(plante.pos)
+            zone = self.zones_par_id.get(plante.zone_id)
+            if zone is None:
+                zone = self.zone_at(plante.pos)
+                plante.zone_id = zone.id
             plante.mettre_a_jour(zone, lumiere)
 
     def recolter_plante(self, agent, plante):
@@ -803,28 +858,33 @@ class MondeDynamique2D:
                         entree["maitrise"] = min(
                             1.0, float(entree.get("maitrise", 0.25)) + 0.25
                         )
-            tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            tribu = self._tribu_par_id(agent.tribu_id)
             if tribu is not None:
                 tribu.enregistrer_memoire(
                     capteur_vec, mots_maj, phrase_nav if chemin_aller else []
                 )
 
     def _echanger_lexiques(self):
+        self._assurer_grilles_a_jour()
         """Les rencontres diffusent lexiques et rumeurs, et favorisent les liens inter-tribaux."""
         for index, premier in enumerate(self.agents):
             if not premier.est_vivant():
                 continue
-            for second in self.agents[index + 1:]:
-                if not second.est_vivant():
-                    continue
+            seconds = sorted(
+                (second for second in self.grille_agents.proches(
+                    premier.pos, DISTANCE_RENCONTRE_INTERTRIBALE
+                ) if second.id > premier.id and second.est_vivant()),
+                key=lambda second: second.id,
+            )
+            for second in seconds:
                 if _distance_sq(premier.pos, second.pos) > DISTANCE_RENCONTRE_INTERTRIBALE ** 2:
                     continue
                 intertribale = premier.tribu_id != second.tribu_id
                 if intertribale:
                     self._nommer_kiklos_etranger(premier, second)
                     self._nommer_kiklos_etranger(second, premier)
-                    tribu_a = next((t for t in self.tribus if t.id == premier.tribu_id), None)
-                    tribu_b = next((t for t in self.tribus if t.id == second.tribu_id), None)
+                    tribu_a = self._tribu_par_id(premier.tribu_id)
+                    tribu_b = self._tribu_par_id(second.tribu_id)
                     if tribu_a and tribu_b:
                         avant_a = sum(len(v) for v in tribu_a.lexique.values())
                         avant_b = sum(len(v) for v in tribu_b.lexique.values())
@@ -897,7 +957,7 @@ class MondeDynamique2D:
             (parent_a, parent_b),
             key=lambda parent: parent.genome.get("cohesion_tribu"),
         )
-        tribu = next((t for t in self.tribus if t.id == parent_social.tribu_id), None)
+        tribu = self._tribu_par_id(parent_social.tribu_id)
         if tribu is not None:
             tribu.accueillir(enfant)
         self._metissages_tour.add(paire)
@@ -908,11 +968,12 @@ class MondeDynamique2D:
         return enfant
 
     def _resoudre_competitions_ressources(self):
+        self._assurer_grilles_a_jour()
         """Désigne un dominant par plante disputée et rend le conflit coûteux."""
         self._priorite_recolte = {}
         for plante in self.plantes:
             candidats = [
-                agent for agent in self.agents
+                agent for agent in self.grille_agents.proches(plante.pos, DISTANCE_RECOLTE + 2.0)
                 if agent.est_vivant()
                 and _distance_sq(agent.pos, plante.pos) <= (DISTANCE_RECOLTE + 2.0) ** 2
             ]
@@ -978,6 +1039,7 @@ class MondeDynamique2D:
             self.prochaine_tribu_id += 1
             nouvelle.heriter_lexique(tribu_origine)
             self.tribus.append(nouvelle)
+            self.tribus_par_id[nouvelle.id] = nouvelle
             for membre in groupe:
                 tribu_origine.retirer(membre.id)
                 nouvelle.accueillir(membre)
@@ -989,16 +1051,20 @@ class MondeDynamique2D:
             break
 
     def _mettre_a_jour_reconnaissance_tribale(self):
+        self._assurer_grilles_a_jour()
         """Les agents apprennent à identifier les signatures des groupes proches."""
         for agent in self.agents:
             agent.tribus_reconnues.add(agent.tribu_id)
+            signature = agent.signature_sociale()
             for tribu in self.tribus:
+                if tribu.id in agent.tribus_reconnues or not tribu.reconnait(signature, seuil=0.65):
+                    continue
                 if any(
                     autre.id != agent.id
                     and autre.tribu_id == tribu.id
                     and _distance_sq(autre.pos, agent.pos) <= 22.0 ** 2
-                    for autre in self.agents
-                ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
+                    for autre in self.grille_agents.proches(agent.pos, 22.0)
+                ):
                     agent.tribus_reconnues.add(tribu.id)
 
     def _nommer_kiklos_etranger(self, observateur, cible):
@@ -1006,7 +1072,7 @@ class MondeDynamique2D:
         if observateur.tribu_id is None or cible.tribu_id is None or observateur.tribu_id == cible.tribu_id:
             return None
         nom = observateur.noms_kiklos_connus.get(cible.id)
-        tribu = next((t for t in self.tribus if t.id == observateur.tribu_id), None)
+        tribu = self._tribu_par_id(observateur.tribu_id)
         if nom is None and tribu is not None:
             nom = tribu.noms_individus.get(cible.id)
             if nom is None:
@@ -1019,6 +1085,7 @@ class MondeDynamique2D:
         return nom
 
     def _resoudre_rencontres_agressives(self):
+        self._assurer_grilles_a_jour()
         """Les Kiklos agressifs attaquent les individus rencontrés, quelle que soit l'espèce."""
         attaques = set()
         for attaquant in self.agents:
@@ -1028,12 +1095,12 @@ class MondeDynamique2D:
             if agressivite < 0.60 or random.random() > agressivite:
                 continue
             cibles = []
-            for cible in self.agents:
+            for cible in self.grille_agents.proches(attaquant.pos, 5.0):
                 if cible is attaquant or not cible.est_vivant():
                     continue
                 if _distance_sq(cible.pos, attaquant.pos) <= 25.0:
                     cibles.append((cible, "kiklos"))
-            for animal in self.faune.animaux:
+            for animal in self.grille_faune.proches(attaquant.pos, 5.0):
                 if animal.sante > 0.0 and _distance_sq(animal.pos, attaquant.pos) <= 25.0:
                     cibles.append((animal, "animal"))
             if not cibles:
@@ -1061,6 +1128,7 @@ class MondeDynamique2D:
             attaquant.cooldown_predation = 12
 
     def _tenter_predation_kiklos(self):
+        self._assurer_grilles_a_jour()
         """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
         for chasseur in self.agents:
             if not chasseur.est_vivant():
@@ -1075,14 +1143,17 @@ class MondeDynamique2D:
 
             puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
             proies_animales = [
-                animal for animal in self.faune.herbivores
-                if _distance_sq(animal.pos, chasseur.pos) <= 25.0
+                animal for animal in self.grille_faune.proches(chasseur.pos, 5.0)
+                if not animal.carnivore
+                and animal.energie > 0.0 and animal.sante > 0.0
+                and _distance_sq(animal.pos, chasseur.pos) <= 25.0
             ]
             if proies_animales:
                 proie = min(proies_animales, key=lambda animal: animal.energie)
                 defense_proie = proie.fuite + proie.vitesse * BONUS_DEFENSE_COMBAT
                 if puissance > defense_proie:
-                    self.faune.animaux.remove(proie)
+                    self.faune.retirer(proie)
+                    self.grille_faune.supprimer(proie)
                     gain = min(25.0, proie.valeur_nutritive * proie.taille * GAIN_ENERGIE_PREDATION)
                     chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
                     self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} chasse {proie.espece}")
@@ -1094,7 +1165,7 @@ class MondeDynamique2D:
                 continue
 
             cibles = [
-                cible for cible in self.agents
+                cible for cible in self.grille_agents.proches(chasseur.pos, 5.0)
                 if cible is not chasseur and cible.est_vivant()
                 and _distance_sq(cible.pos, chasseur.pos) <= 25.0
             ]
@@ -1135,6 +1206,7 @@ class MondeDynamique2D:
 
     def _nommer_elements_decor(self, agent):
         """Les kiklos nomment aussi le décor : plantes, faune, obstacles et zones climatiques."""
+        self._assurer_grilles_a_jour()
         if agent.mode != "EXPLORE" or agent.decouverte is not None:
             return
         portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
@@ -1143,38 +1215,48 @@ class MondeDynamique2D:
             return _distance_sq(pos, agent.pos) <= portee ** 2
 
         candidats = []
-        for plante in self.plantes:
+        for plante in self.grille_plantes.proches(agent.pos, portee):
             cle = f"DECOR_{plante.id}"
             if cle not in self.dictionnaire_elements and visible(plante.pos):
-                candidats.append((plante.pos, cle, f"plante ({plante.id})", self._capteur_element(
-                    [c / 255.0 for c in plante.couleur], min(1.0, plante.taille / 4.5))))
-        for animal in self.faune.animaux:
+                candidats.append((
+                    plante.pos, cle, f"plante ({plante.id})",
+                    [c / 255.0 for c in plante.couleur],
+                    min(1.0, plante.taille / 4.5), 0.0, 0.0,
+                ))
+        for animal in self.grille_faune.proches(agent.pos, portee + 3.0):
             cle = f"DECOR_ANIMAL_{animal.id}"
             if cle not in self.dictionnaire_elements and visible(animal.pos):
                 couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
-                candidats.append((animal.pos, cle, f"faune {animal.espece}", self._capteur_element(
-                    couleur, min(1.0, animal.taille / 1.5),
-                    mouv=0.90 if animal.carnivore else 0.45, depl=0.85)))
-        for ob in self.obstacles:
+                candidats.append((
+                    animal.pos, cle, f"faune {animal.espece}", couleur,
+                    min(1.0, animal.taille / 1.5),
+                    0.90 if animal.carnivore else 0.45, 0.85,
+                ))
+        for ob in self.grille_obstacles.proches(agent.pos, portee):
             cle = f"DECOR_OBSTACLE_{ob.id}"
             if cle not in self.dictionnaire_elements and visible(ob.pos):
                 couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
-                candidats.append((ob.pos, cle, f"obstacle {ob.type}", self._capteur_element(
-                    couleur, min(1.0, ob.rayon / 9.0))))
+                candidats.append((
+                    ob.pos, cle, f"obstacle {ob.type}", couleur,
+                    min(1.0, ob.rayon / 9.0), 0.0, 0.0,
+                ))
         for zone in self.zones:
             cle = f"DECOR_ZONE_{zone.id}"
             if cle in self.dictionnaire_elements:
                 continue
             dist_zone = _distance(agent.pos, zone.centre)
             if dist_zone <= max(portee, zone.rayon * 0.45):
-                candidats.append((zone.centre, cle, f"zone {zone.nom}", self._capteur_element(
-                    [c / 255.0 for c in zone.couleur], 1.0)))
+                candidats.append((
+                    zone.centre, cle, f"zone {zone.nom}",
+                    [c / 255.0 for c in zone.couleur], 1.0, 0.0, 0.0,
+                ))
         if not candidats:
             return
-        pos_cible, cle, categorie, capteur = min(
+        pos_cible, cle, categorie, couleur, taille_norm, mouv, depl = min(
             candidats,
             key=lambda item: _distance_sq(item[0], agent.pos),
         )
+        capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl)
         mots = self.composer_phrase_5_mots(capteur)
         self.dictionnaire_elements[cle] = {
             "mots": mots,
@@ -1183,7 +1265,7 @@ class MondeDynamique2D:
             "pos": (float(pos_cible[0]), float(pos_cible[1])),
         }
         self.memoire_visuelle.append((capteur, mots))
-        tribu_locale = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+        tribu_locale = self._tribu_par_id(agent.tribu_id)
         if tribu_locale is not None:
             tribu_locale.enregistrer_memoire(capteur, mots, [])
             tribu_locale.apprendre("decor", cle, " ".join(mots))
@@ -1193,17 +1275,25 @@ class MondeDynamique2D:
         )
 
     def step(self):
+        self._dans_step = True
         self.tour += 1
         self._metissages_tour = set()
         self.mettre_a_jour_objets()
         self.mettre_a_jour_flore()
+        if len(self.grille_plantes) != len(self.plantes):
+            self.grille_plantes.reconstruire(self.plantes)
+        if len(self.grille_obstacles) != len(self.obstacles):
+            self.grille_obstacles.reconstruire(self.obstacles)
+        self.grille_agents.reconstruire(self.agents)
+        self.grille_faune.reconstruire(self.faune.animaux)
         self.faune.mettre_a_jour(self)
+        self.grille_faune.reconstruire(self.faune.animaux)
         self._resoudre_competitions_ressources()
         self._echanger_lexiques()
         for tribu in self.tribus:
             tribu.mettre_a_jour_pression()
         for agent in self.agents:
-            tribu_agent = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+            tribu_agent = self._tribu_par_id(agent.tribu_id)
             agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
         self._mettre_a_jour_reconnaissance_tribale()
         self._resoudre_rencontres_agressives()
@@ -1223,7 +1313,7 @@ class MondeDynamique2D:
             if dist_home <= ag.home_radius:
                 if ag.mode == "RETOUR":
                     if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
-                        tribu_retour = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                        tribu_retour = self._tribu_par_id(ag.tribu_id)
                         if tribu_retour is not None:
                             tribu_retour.enregistrer_memoire(
                                 None, [], ["ALLER", "EXPLORATION", "HOME", "RETOUR", "EOS"]
@@ -1240,7 +1330,7 @@ class MondeDynamique2D:
                                     "capteur": capteur_vec,
                                     "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                 }
-                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                tribu_locale = self._tribu_par_id(ag.tribu_id)
                                 if tribu_locale:
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
@@ -1265,7 +1355,7 @@ class MondeDynamique2D:
                                 self.lexique_emergent["taille"][t_n] = mots_valides[2]
                                 self.lexique_emergent["mouvement"][m_n] = mots_valides[3]
                                 self.lexique_emergent["deplacement"][d_n] = mots_valides[4]
-                                tribu_locale = next((t for t in self.tribus if t.id == ag.tribu_id), None)
+                                tribu_locale = self._tribu_par_id(ag.tribu_id)
                                 if tribu_locale:
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
@@ -1376,13 +1466,18 @@ class MondeDynamique2D:
                     if dirs_valides and len(ag.chemin_aller) < ag.budget_pas_dynamique(self.tour):
                         if ag.energie < 45.0 and self.plantes:
                             # Un agent en manque d'énergie privilégie une plante proche.
-                            d = min(
-                                dirs_valides,
-                                key=lambda direction: min(
-                                    _distance_sq(ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE, plante.pos)
-                                    for plante in self.plantes
-                                ),
-                            )
+                            def distance_plante(direction):
+                                position_candidate = ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE
+                                plantes_candidates = self.plantes_les_plus_proches(position_candidate)
+                                return min(
+                                    (
+                                        _distance_sq(position_candidate, plante.pos)
+                                        for plante in plantes_candidates
+                                    ),
+                                    default=float("inf"),
+                                )
+
+                            d = min(dirs_valides, key=distance_plante)
                         else:
                             d = random.choice(dirs_valides)
                         ag.pos = ag.pos + DIRECTIONS[d] * AGENT_STEP_SIZE
@@ -1410,7 +1505,7 @@ class MondeDynamique2D:
             # Récolte automatique au contact : la flore constitue la réserve d'énergie.
             if ag.energie < ENERGIE_MAX:
                 plantes_proches = sorted(
-                    self.plantes,
+                    self.grille_plantes.proches(ag.pos, DISTANCE_RECOLTE),
                     key=lambda plante: _distance_sq(ag.pos, plante.pos),
                 )
                 for plante in plantes_proches:
@@ -1442,22 +1537,18 @@ class MondeDynamique2D:
         if agents_morts:
             morts_uniques = {id(agent) for agent in agents_morts}
             for agent in agents_morts:
-                tribu = next((t for t in self.tribus if t.id == agent.tribu_id), None)
+                tribu = self._tribu_par_id(agent.tribu_id)
                 if tribu:
                     tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
         if nouvelle_donnee or self._decor_nomme_tour:
-            self._apprentissage_vlm_en_attente = True
-        # Le VLM est coûteux sur CPU : regrouper les observations et entraîner
-        # par lots espacés plutôt que de bloquer le thread UI à chaque découverte.
-        if self._apprentissage_vlm_en_attente and self.tour % 20 == 0:
             entrainer_vlm(
                 self.cerveau,
                 self.optimizer,
-                self.memoire_visuelle[-64:],
+                self.memoire_visuelle,
                 self.memoire_nav[-14:],
-                epochs=8,
+                epochs=25,
             )
-            self._apprentissage_vlm_en_attente = False
         self._fonder_nouveaux_homes()
         self.tenter_reproduction()
+        self._dans_step = False
