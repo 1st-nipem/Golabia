@@ -841,12 +841,15 @@ class MondeDynamique2D:
             if m not in utilises:
                 return m
 
-    def composer_phrase_5_mots(self, capteur_vec):
+    def composer_phrase_5_mots(self, capteur_vec, references=None):
         self.prototypes_sensoriels.append(capteur_vec)
         seuils = self.seuils_adaptatifs()
         v = np.array(capteur_vec, dtype=np.float32)
         mots = [None, None, None, None, None]
-        sources = list(self.dictionnaire_objets.values()) + self.rumeurs
+        sources = (
+            list(self.dictionnaire_objets.values()) + self.rumeurs
+            if references is None else references
+        )
         for ref in sources:
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
@@ -1236,6 +1239,23 @@ class MondeDynamique2D:
         rgb = [max(0.0, min(1.0, float(c))) for c in couleur_rgb]
         return list(forme) + rgb + [float(np.clip(taille_norm, 0.0, 1.0)), float(mouv), float(depl)]
 
+    def _nom_decor_tribal(self, tribu, type_decor, capteur):
+        """Réutilise le même nom pour toutes les instances d'un type dans une tribu."""
+        lexique_decor = tribu.lexique.setdefault("decor", {})
+        phrase = lexique_decor.get(type_decor)
+        if phrase:
+            return str(phrase).split()
+
+        # Une tribu compose ses nouveaux mots à partir de ses propres observations,
+        # jamais à partir du dictionnaire global d'une autre culture.
+        references = [
+            {"capteur": capteur_connu, "mots": mots_connus}
+            for capteur_connu, mots_connus in tribu.memoire_visuelle
+        ]
+        mots = self.composer_phrase_5_mots(capteur, references=references)
+        tribu.apprendre("decor", type_decor, " ".join(mots))
+        return mots
+
     def _nommer_elements_decor(self, agent):
         """Les kiklos nomment aussi le décor : plantes, faune, obstacles et zones climatiques."""
         self._assurer_grilles_a_jour()
@@ -1289,7 +1309,15 @@ class MondeDynamique2D:
             key=lambda item: _distance_sq(item[0], agent.pos),
         )
         capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl)
-        mots = self.composer_phrase_5_mots(capteur)
+        tribu_locale = self._tribu_par_id(agent.tribu_id)
+        if tribu_locale is not None:
+            if categorie.startswith("plante"):
+                type_decor = "plante"
+            else:
+                type_decor = categorie
+            mots = self._nom_decor_tribal(tribu_locale, type_decor, capteur)
+        else:
+            mots = self.composer_phrase_5_mots(capteur)
         self.dictionnaire_elements[cle] = {
             "mots": mots,
             "capteur": capteur,
@@ -1297,10 +1325,8 @@ class MondeDynamique2D:
             "pos": (float(pos_cible[0]), float(pos_cible[1])),
         }
         self.memoire_visuelle.append((capteur, mots))
-        tribu_locale = self._tribu_par_id(agent.tribu_id)
         if tribu_locale is not None:
             tribu_locale.enregistrer_memoire(capteur, mots, [])
-            tribu_locale.apprendre("decor", cle, " ".join(mots))
         self._decor_nomme_tour = True
         self.logs.append(
             f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
