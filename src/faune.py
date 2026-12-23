@@ -133,7 +133,7 @@ class AnimalFaune:
         monde.logs.append(f"[T{monde.tour}] {self.espece} chasse {cible.espece} ({cible.id})")
 
     def _attaquer_agent(self, cible, monde):
-        distance = float(np.linalg.norm(cible.pos - self.pos))
+        distance = _distance(self.pos, cible.pos)
         if distance > self.rayon + 2.0:
             self._deplacer_vers(cible.pos, monde)
             return

@@ -1372,9 +1372,7 @@ class MondeDynamique2D:
                             d = min(
                                 dirs_valides,
                                 key=lambda direction: min(
-                                    float(np.linalg.norm(
-                                        ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE - plante.pos
-                                    ))
+                                    _distance_sq(ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE, plante.pos)
                                     for plante in self.plantes
                                 ),
                             )
@@ -1384,7 +1382,7 @@ class MondeDynamique2D:
                         ag.chemin_aller.append(d)
                         objets_vus = [
                             o for o in self.objets
-                            if np.linalg.norm(ag.pos - o["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
+                            if _distance_sq(ag.pos, o["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS) ** 2
                         ]
                         if objets_vus:
                             obj = objets_vus[0]
