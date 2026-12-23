@@ -899,34 +899,19 @@ def run_pygame():
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
             nom_home = cached_render(tiny, f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
             screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
-        # Noms émergents donnés par les kiklos au décor.
-        for plante in monde.plantes:
-            pos_ecran = world_to_screen(plante.pos, inner)
-            nom = nom_decor(f"DECOR_{plante.id}")
-            if nom:
-                lbl = cached_render(tiny, nom, True, (38, 43, 52))
-                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
-                                  pos_ecran[1] + max(2, int(plante.taille * scale)) + 2))
-        for animal in monde.faune.animaux:
-            pos_ecran = world_to_screen(animal.pos, inner)
-            nom = nom_decor(f"DECOR_ANIMAL_{animal.id}")
-            if nom:
-                lbl = cached_render(tiny, nom, True, (38, 43, 52))
-                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
-                                  pos_ecran[1] + max(3, int(animal.rayon * scale)) + 2))
-        for ob in monde.obstacles:
-            pos_ecran = world_to_screen(ob.pos, inner)
-            nom = nom_decor(f"DECOR_OBSTACLE_{ob.id}")
-            if nom:
-                lbl = cached_render(tiny, nom, True, (38, 43, 52))
-                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
-                                  pos_ecran[1] + max(2, int(ob.rayon * scale)) + 2))
-        for zone in monde.zones:
-            pos_ecran = world_to_screen(zone.centre, inner)
-            nom = nom_decor(f"DECOR_ZONE_{zone.id}")
-            if nom:
-                lbl = cached_render(tiny, nom, True, (25, 30, 40))
-                screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2, pos_ecran[1] - 8))
+        # Les positions des éléments nommés sont déjà stockées dans le dictionnaire :
+        # un seul passage suffit pour dessiner tous les labels du décor.
+        for cle, entree in monde.dictionnaire_elements.items():
+            position = entree.get("pos")
+            if position is None:
+                continue
+            nom = " ".join(entree["mots"])
+            pos_ecran = world_to_screen(position, inner)
+            couleur_nom = (25, 30, 40) if cle.startswith("DECOR_ZONE_") else (38, 43, 52)
+            decalage_y = -8 if cle.startswith("DECOR_ZONE_") else 4
+            lbl = cached_render(tiny, nom, True, couleur_nom)
+            screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
+                              pos_ecran[1] + decalage_y))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
         for agent in monde.agents:
