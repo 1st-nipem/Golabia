@@ -959,6 +959,7 @@ class MondeDynamique2D:
             self.prochaine_tribu_id += 1
             nouvelle.heriter_lexique(tribu_origine)
             self.tribus.append(nouvelle)
+            self.tribus_par_id[nouvelle.id] = nouvelle
             for membre in groupe:
                 tribu_origine.retirer(membre.id)
                 nouvelle.accueillir(membre)
