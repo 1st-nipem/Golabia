@@ -121,7 +121,7 @@ class AnimalFaune:
         return False
 
     def _attaquer_herbivore(self, cible, monde):
-        distance = float(np.linalg.norm(cible.pos - self.pos))
+        distance = _distance(self.pos, cible.pos)
         if distance > self.rayon + cible.rayon + 1.0:
             self._deplacer_vers(cible.pos, monde)
             return

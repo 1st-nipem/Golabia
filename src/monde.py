@@ -28,6 +28,11 @@ def _distance(a, b):
     return math.sqrt(_distance_sq(a, b))
 
 
+def _distance_generale(a, b):
+    """Distance entre vecteurs de même dimension, calculée sans soustraction NumPy."""
+    return math.hypot(*(float(a[i]) - float(b[i]) for i in range(len(a))))
+
+
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
@@ -141,7 +146,7 @@ class Obstacle:
         self.type = type_obstacle
 
     def contient(self, pos, marge=0.0):
-        return float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - self.pos)) <= self.rayon + marge
+        return _distance_sq(pos, self.pos) <= (self.rayon + marge) ** 2
 
 
 def generer_zones(nb_zones=NB_ZONES):
@@ -193,10 +198,10 @@ def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
             angle = random.uniform(0, 2 * math.pi)
             dist = random.uniform(6.0, zone.rayon * 0.8)
             pos = zone.centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * dist
-            if np.linalg.norm(pos - HOME_POS) < HOME_RADIUS + 14.0:
+            if _distance_sq(pos, HOME_POS) < (HOME_RADIUS + 14.0) ** 2:
                 continue
             rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
-            if any(float(np.linalg.norm(pos - o.pos)) < rayon + o.rayon + 6.0 for o in obstacles):
+            if any(_distance_sq(pos, o.pos) < (rayon + o.rayon + 6.0) ** 2 for o in obstacles):
                 continue
             obstacles.append(Obstacle(oid, pos, rayon, random.choice(OBSTACLE_TYPES)))
             oid += 1
@@ -401,7 +406,7 @@ class MondeDynamique2D:
 
     def zone_at(self, pos):
         """Zone la plus proche d'une position."""
-        return min(self.zones, key=lambda z: float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - z.centre)))
+        return min(self.zones, key=lambda z: _distance_sq(pos, z.centre))
 
     def luminosite(self):
         """Luminosité L(t) continue : 0 (nuit noire) à 1 (plein jour), transitions douces."""
@@ -753,9 +758,9 @@ class MondeDynamique2D:
         for ref in sources:
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
-            if mots[0] is None and np.linalg.norm(v[:2] - r[:2]) <= seuils["forme"]:
+            if mots[0] is None and _distance_generale(v[:2], r[:2]) <= seuils["forme"]:
                 mots[0] = m_ref[0]
-            if mots[1] is None and np.linalg.norm(v[2:5] - r[2:5]) <= seuils["couleur"]:
+            if mots[1] is None and _distance_generale(v[2:5], r[2:5]) <= seuils["couleur"]:
                 mots[1] = m_ref[1]
             if mots[2] is None and abs(v[5] - r[5]) <= seuils["taille"]:
                 mots[2] = m_ref[2]
@@ -933,7 +938,7 @@ class MondeDynamique2D:
                 agent for agent in vivants
                 if agent.mode in ("EXPLORE", "RETOUR")
                 and _distance_sq(agent.pos, tribu_origine.home) >=
-                    max(DISTANCE_FONDATION_HOME, tribu_origine.home_radius * 2.0)
+                    max(DISTANCE_FONDATION_HOME, tribu_origine.home_radius * 2.0) ** 2
             ]
             if len(candidats) < 2:
                 continue
@@ -948,8 +953,8 @@ class MondeDynamique2D:
             position = np.mean([membre.pos for membre in groupe], axis=0)
             zone = self.zone_at(position)
             homes_proches = any(
-                float(np.linalg.norm(position - tribu.home)) <
-                    max(DISTANCE_MIN_HOMES_TRIBUS, tribu.home_radius + 22.0)
+                _distance_sq(position, tribu.home) <
+                    max(DISTANCE_MIN_HOMES_TRIBUS, tribu.home_radius + 22.0) ** 2
                 for tribu in self.tribus
             )
             if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
