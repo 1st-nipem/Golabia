@@ -65,6 +65,8 @@ class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
         self.genome = genome if genome is not None else Genome.aleatoire(random.Random(agent_id + 1729))
+        # Forme immuable précalculée : le rendu Pygame la réutilise à chaque frame.
+        self._forme_locale = tuple(self.genome.points_forme(rayon=1.0))
         self.generation = int(generation)
         self.parents = tuple(parents)
         hue = self.genome.get("couleur_peau")
