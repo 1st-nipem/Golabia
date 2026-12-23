@@ -78,6 +78,9 @@ def mesurer_draw(population, frames):
     etat = {"frames": 0, "debut_frame": 0.0, "step_frame": 0.0}
     original_world = interface.MondeDynamique2D
     original_init = pygame.init
+    original_event_get = pygame.event.get
+    original_flip = pygame.display.flip
+    original_clock = pygame.time.Clock
 
     class MondeMesure(MondeDynamique2D):
         def __init__(self, *args, **kwargs):
@@ -97,9 +100,6 @@ def mesurer_draw(population, frames):
 
     def init_instrumentee():
         resultat = original_init()
-        original_event_get = pygame.event.get
-        original_flip = pygame.display.flip
-
         class HorlogeFausse:
             def tick(self, _fps):
                 return 16
@@ -129,6 +129,9 @@ def mesurer_draw(population, frames):
     finally:
         interface.MondeDynamique2D = original_world
         pygame.init = original_init
+        pygame.event.get = original_event_get
+        pygame.display.flip = original_flip
+        pygame.time.Clock = original_clock
         pygame.quit()
 
     return {"draw": resume(draw_ms), "step_during_draw": resume(step_ms), "frames": len(draw_ms)}
