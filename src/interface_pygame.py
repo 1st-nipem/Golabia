@@ -772,7 +772,7 @@ def run_pygame():
         return []
 
     def infos_du_element_selectionne():
-        cle = (selection, monde.tour)
+        cle = (id(monde), selection, monde.tour)
         if infos_cache["key"] != cle:
             infos_cache["rows"] = _calculer_infos_du_element_selectionne()
             infos_cache["key"] = cle
