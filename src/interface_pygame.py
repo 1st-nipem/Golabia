@@ -106,13 +106,18 @@ def run_pygame():
     veil_surface = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
     veil_surface_size = screen.get_size()
 
-    def cached_render(selected_font, text, color):
-        cle = (id(selected_font), str(text), tuple(color))
+    def cached_render(selected_font, text, antialias_or_color, color=None):
+        if color is None:
+            antialias = True
+            color = antialias_or_color
+        else:
+            antialias = bool(antialias_or_color)
+        cle = (id(selected_font), str(text), antialias, tuple(color))
         image = text_surface_cache.get(cle)
         if image is not None:
             text_surface_cache.move_to_end(cle)
             return image
-        image = selected_cached_render(font, str(text), True, color)
+        image = selected_font.render(str(text), antialias, color)
         text_surface_cache[cle] = image
         if len(text_surface_cache) > 4096:
             text_surface_cache.popitem(last=False)
