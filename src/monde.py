@@ -24,6 +24,7 @@ class Agent:
         hue = self.genome.get("couleur_peau")
         rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
         self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
+        self._forme_locale = tuple(self.genome.points_forme(rayon=1.0))
         self.cooldown_reproduction = 0
         self.cooldown_predation = 0
         self.tribu_id = None

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 import sys
-import colorsys
+from collections import OrderedDict
 import pygame
 
 from src.monde import (
@@ -102,9 +102,24 @@ def run_pygame():
     parametres_hitboxes = {}
     parametres_apply_hitbox = {"rect": None}
     nom_tribu_en_edition = False
+    text_surface_cache = OrderedDict()
+    veil_surface = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+    veil_surface_size = screen.get_size()
+
+    def cached_render(selected_font, text, color):
+        cle = (id(selected_font), str(text), tuple(color))
+        image = text_surface_cache.get(cle)
+        if image is not None:
+            text_surface_cache.move_to_end(cle)
+            return image
+        image = selected_cached_render(font, str(text), True, color)
+        text_surface_cache[cle] = image
+        if len(text_surface_cache) > 4096:
+            text_surface_cache.popitem(last=False)
+        return image
 
     def draw_text(surface, text, x, y, color=TEXT, selected_font=font):
-        surface.blit(selected_font.render(str(text), True, color), (x, y))
+        surface.blit(cached_render(selected_font, text, color), (x, y))
 
     def button_rects(width, height):
         y = height - BOTTOM_HEIGHT + 20
@@ -138,15 +153,14 @@ def run_pygame():
         return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
 
     def draw_agent(surface, agent, rect):
-        hue = agent.genome.get("couleur_peau")
-        color = tuple(int(channel * 255) for channel in colorsys.hsv_to_rgb(hue, 0.68, 0.90))
+        color = agent.couleur_lignee
         points = [world_to_screen(p, rect) for p in agent.trajectoire_visuelle]
         if len(points) > 1:
             pygame.draw.lines(surface, (*color, 120), False, points, 2)
         center = world_to_screen(agent.pos, rect)
         radius = max(5, int(7 * (0.7 + agent.genome.get("taille") * 0.6)))
         shape_points = [(center[0] + int(x * radius), center[1] + int(y * radius))
-                        for x, y in agent.genome.points_forme(rayon=1.0)]
+                        for x, y in agent._forme_locale]
         pygame.draw.polygon(surface, color, shape_points)
         pygame.draw.polygon(surface, (25, 30, 40), shape_points, 1)
         tribu = next((t for t in monde.tribus if t.id == agent.tribu_id), None)
@@ -177,7 +191,7 @@ def run_pygame():
         else:
             rumour = next((r for r in monde.rumeurs if r["obj_id"] == obj["id"]), None)
             label = " ".join(rumour["mots"]) if rumour else "?"
-        label_img = tiny.render(label, True, (38, 43, 52))
+        label_img = cached_render(tiny, label, True, (38, 43, 52))
         surface.blit(label_img, (x - label_img.get_width() // 2, y + radius + 3))
 
     def draw_panel(surface, x, y, width, height):
@@ -196,7 +210,7 @@ def run_pygame():
             tab = pygame.Rect(px + index * tab_width, tab_y, tab_width - 4, 30)
             active = vue_panneau == key
             pygame.draw.rect(surface, BLUE if active else (43, 51, 65), tab, border_radius=5)
-            label_img = small.render(label, True, TEXT if active else MUTED)
+            label_img = cached_render(small, label, True, TEXT if active else MUTED)
             surface.blit(label_img, (tab.centerx - label_img.get_width() // 2,
                                      tab.centery - label_img.get_height() // 2))
 
@@ -211,7 +225,7 @@ def run_pygame():
         def stat_cell(cell_x, cell_y, cell_w, label, value):
             pygame.draw.rect(cst, (39, 47, 60), (cell_x, cell_y, cell_w, 36), border_radius=4)
             draw_text(cst, label, cell_x + 7, cell_y + 4, MUTED, tiny)
-            value_img = small.render(str(value), True, TEXT)
+            value_img = cached_render(small, str(value), True, TEXT)
             cst.blit(value_img, (cell_x + 7, cell_y + 18))
 
         if vue_panneau == "observatoire":
@@ -292,7 +306,7 @@ def run_pygame():
             else:
                 for label, value in rows:
                     draw_text(cst, label, px, py, MUTED, tiny)
-                    value_img = small.render(str(value), True, TEXT)
+                    value_img = cached_render(small, str(value), True, TEXT)
                     cst.blit(value_img, (px + 130, py))
                     py += 20
                 if selection and selection[0] == "kiklos":
@@ -357,7 +371,7 @@ def run_pygame():
                                 pygame.draw.rect(cst, couleur, rect, border_radius=5)
                                 pygame.draw.rect(cst, (105, 119, 139), rect, 1, border_radius=5)
                                 libelle = f"K{personne.id + 1} G{personne.generation}"
-                                image_noeud = tiny.render(libelle, True, TEXT)
+                                image_noeud = cached_render(tiny, libelle, True, TEXT)
                                 cst.blit(image_noeud, (rect.centerx - image_noeud.get_width() // 2,
                                                        rect.centery - image_noeud.get_height() // 2))
                         py += 4 * 43 + 12
@@ -460,7 +474,7 @@ def run_pygame():
             ]
             for label, value in stats:
                 draw_text(cst, label, px, py, MUTED, small)
-                value_img = small.render(str(value), True, TEXT)
+                value_img = cached_render(small, str(value), True, TEXT)
                 cst.blit(value_img, (width - 22 - value_img.get_width(), py))
                 py += 24
             py += 8
@@ -485,7 +499,7 @@ def run_pygame():
                 pygame.draw.rect(cst, (54, 66, 83), plus, border_radius=3)
                 draw_text(cst, "−", moins.x + 7, moins.y + 1, TEXT, tiny)
                 draw_text(cst, "+", plus.x + 7, plus.y + 1, TEXT, tiny)
-                valeur_img = tiny.render(str(valeur), True, TEXT)
+                valeur_img = cached_render(tiny, str(valeur), True, TEXT)
                 cst.blit(valeur_img, (width - 67 - valeur_img.get_width() // 2, py + 3))
                 parametres_hitboxes[cle] = (moins.copy(), plus.copy(), minimum, maximum)
                 py += 24
@@ -502,7 +516,7 @@ def run_pygame():
             py += 38
             appliquer = pygame.Rect(px, py, width - 42, 26)
             pygame.draw.rect(cst, BLUE, appliquer, border_radius=4)
-            texte_appliquer = tiny.render("APPLIQUER ET RECOMMENCER", True, TEXT)
+            texte_appliquer = cached_render(tiny, "APPLIQUER ET RECOMMENCER", True, TEXT)
             cst.blit(texte_appliquer, (appliquer.centerx - texte_appliquer.get_width() // 2,
                                        appliquer.centery - texte_appliquer.get_height() // 2))
             parametres_apply_hitbox["local"] = appliquer.copy()
@@ -530,7 +544,7 @@ def run_pygame():
                 pygame.draw.circle(cst, tribu.couleur, (px + 24, py + 11), 5)
                 draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
                 compte = f"{len(vivants)} vivants / {len(membres)} total"
-                compte_img = tiny.render(compte, True, MUTED)
+                compte_img = cached_render(tiny, compte, True, MUTED)
                 cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
                 py += 27
                 if repli:
@@ -800,11 +814,11 @@ def run_pygame():
                 draw_text(surface, label, px, py, MUTED, tiny)
             value_text = str(value)
             max_width = max(40, width - label_width - 26)
-            value_img = tiny.render(value_text, True, TEXT)
+            value_img = cached_render(tiny, value_text, True, TEXT)
             if value_img.get_width() > max_width:
                 while value_text and tiny.size(value_text + "…")[0] > max_width:
                     value_text = value_text[:-1]
-                value_img = tiny.render(value_text + ("…" if value_text != str(value) else ""), True, TEXT)
+                value_img = cached_render(tiny, value_text + ("…" if value_text != str(value) else ""), True, TEXT)
             surface.blit(value_img, (px + label_width, py))
             py += 17
         surface.set_clip(old_clip)
@@ -828,13 +842,13 @@ def run_pygame():
         scrollbar_rects["max_scroll"] = max_scroll
         for rect in (thumb, up, down):
             pygame.draw.rect(surface, (110, 124, 145), rect, border_radius=3)
-        fleche_haut = tiny.render("▲", True, (30, 35, 44))
-        fleche_bas = tiny.render("▼", True, (30, 35, 44))
+        fleche_haut = cached_render(tiny, "▲", True, (30, 35, 44))
+        fleche_bas = cached_render(tiny, "▼", True, (30, 35, 44))
         surface.blit(fleche_haut, (up.x + 1, up.y))
         surface.blit(fleche_bas, (down.x + 1, down.y))
 
     def draw():
-        nonlocal creation_field_rects, creation_buttons
+        nonlocal creation_field_rects, creation_buttons, veil_surface, veil_surface_size
         width, height = screen.get_size()
         screen.fill(BACKGROUND)
         map_rect = map_rect_for(width, height)
@@ -869,35 +883,35 @@ def run_pygame():
             rayon_home = max(5, int(tribu.home_radius * scale))
             pygame.draw.circle(screen, tribu.couleur, home, rayon_home, 0)
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
-            nom_home = tiny.render(f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
+            nom_home = cached_render(tiny, f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
             screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
         # Noms émergents donnés par les kiklos au décor.
         for plante in monde.plantes:
             pos_ecran = world_to_screen(plante.pos, inner)
             nom = nom_decor(f"DECOR_{plante.id}")
             if nom:
-                lbl = tiny.render(nom, True, (38, 43, 52))
+                lbl = cached_render(tiny, nom, True, (38, 43, 52))
                 screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
                                   pos_ecran[1] + max(2, int(plante.taille * scale)) + 2))
         for animal in monde.faune.animaux:
             pos_ecran = world_to_screen(animal.pos, inner)
             nom = nom_decor(f"DECOR_ANIMAL_{animal.id}")
             if nom:
-                lbl = tiny.render(nom, True, (38, 43, 52))
+                lbl = cached_render(tiny, nom, True, (38, 43, 52))
                 screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
                                   pos_ecran[1] + max(3, int(animal.rayon * scale)) + 2))
         for ob in monde.obstacles:
             pos_ecran = world_to_screen(ob.pos, inner)
             nom = nom_decor(f"DECOR_OBSTACLE_{ob.id}")
             if nom:
-                lbl = tiny.render(nom, True, (38, 43, 52))
+                lbl = cached_render(tiny, nom, True, (38, 43, 52))
                 screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
                                   pos_ecran[1] + max(2, int(ob.rayon * scale)) + 2))
         for zone in monde.zones:
             pos_ecran = world_to_screen(zone.centre, inner)
             nom = nom_decor(f"DECOR_ZONE_{zone.id}")
             if nom:
-                lbl = tiny.render(nom, True, (25, 30, 40))
+                lbl = cached_render(tiny, nom, True, (25, 30, 40))
                 screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2, pos_ecran[1] - 8))
         for obj in monde.objets:
             draw_object(screen, obj, inner)
@@ -924,9 +938,11 @@ def run_pygame():
 
         luminosite = monde.luminosite()
         if luminosite < 0.999:
-            veil = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-            veil.fill((8, 10, 24, int((1.0 - luminosite) * 150)))
-            screen.blit(veil, (0, 0))
+            if veil_surface_size != screen.get_size():
+                veil_surface = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+                veil_surface_size = screen.get_size()
+            veil_surface.fill((8, 10, 24, int((1.0 - luminosite) * 150)))
+            screen.blit(veil_surface, (0, 0))
         screen.set_clip(prev_clip)
 
         panel_x = width - PANEL_WIDTH - INFO_PANEL_WIDTH
@@ -942,12 +958,12 @@ def run_pygame():
             r = rects[key]
             pygame.draw.rect(screen, color, r, border_radius=7)
             text_color = (255, 255, 255) if key != "reset" or paused else (155, 160, 168)
-            screen.blit(button_font.render(label, True, text_color),
+            screen.blit(cached_render(button_font, label, True, text_color),
                         (r.centerx - button_font.size(label)[0] // 2, r.centery - 10))
         for key, label in (("slower", "−"), ("faster", "+")):
             r = rects[key]
             pygame.draw.rect(screen, BLUE, r, border_radius=7)
-            screen.blit(title_font.render(label, True, (255, 255, 255)),
+            screen.blit(cached_render(title_font, label, True, (255, 255, 255)),
                         (r.centerx - 7, r.centery - 14))
         draw_text(screen, f"Vitesse : {speed:g}x", 402, height - BOTTOM_HEIGHT + 31, TEXT, small)
         draw_text(screen, status_message, 545, height - BOTTOM_HEIGHT + 31, MUTED, small)
@@ -980,7 +996,7 @@ def run_pygame():
             dialog.center = (width // 2, height // 2)
             pygame.draw.rect(screen, (35, 42, 55), dialog, border_radius=10)
             pygame.draw.rect(screen, (115, 130, 152), dialog, 2, border_radius=10)
-            titre = title_font.render("CONFIGURATION — " + creation_dialog["label"], True, TEXT)
+            titre = cached_render(title_font, "CONFIGURATION — " + creation_dialog["label"], True, TEXT)
             screen.blit(titre, (dialog.x + 18, dialog.y + 14))
             creation_field_rects = []
             viewport = pygame.Rect(dialog.x + 10, dialog.y + 54, dialog.width - 20, dialog.height - 116)
@@ -993,10 +1009,10 @@ def run_pygame():
                 if not viewport.colliderect(row):
                     continue
                 pygame.draw.rect(screen, (48, 58, 73), row, border_radius=5)
-                label = tiny.render(key.replace("_", " ").capitalize(), True, TEXT)
+                label = cached_render(tiny, key.replace("_", " ").capitalize(), True, TEXT)
                 screen.blit(label, (row.x + 10, row.y + 9))
                 shown = str(value)
-                value_surface = small.render(shown, True, (160, 205, 255))
+                value_surface = cached_render(small, shown, True, (160, 205, 255))
                 screen.blit(value_surface, (row.right - value_surface.get_width() - 34, row.y + 7))
                 creation_field_rects.append((row, key))
             screen.set_clip(old_clip)
