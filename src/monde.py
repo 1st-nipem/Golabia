@@ -283,6 +283,7 @@ class MondeDynamique2D:
         }
         self.memoire_visuelle = []
         self.memoire_nav = []
+        self._apprentissage_vlm_en_attente = False
         self.logs = []
         self.nb_zero_shot = 0
         self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
@@ -1424,12 +1425,17 @@ class MondeDynamique2D:
                     tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
         if nouvelle_donnee or self._decor_nomme_tour:
+            self._apprentissage_vlm_en_attente = True
+        # Le VLM est coûteux sur CPU : regrouper les observations et entraîner
+        # par lots espacés plutôt que de bloquer le thread UI à chaque découverte.
+        if self._apprentissage_vlm_en_attente and self.tour % 20 == 0:
             entrainer_vlm(
                 self.cerveau,
                 self.optimizer,
-                self.memoire_visuelle,
+                self.memoire_visuelle[-64:],
                 self.memoire_nav[-14:],
-                epochs=25,
+                epochs=8,
             )
+            self._apprentissage_vlm_en_attente = False
         self._fonder_nouveaux_homes()
         self.tenter_reproduction()
