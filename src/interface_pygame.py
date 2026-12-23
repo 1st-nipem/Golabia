@@ -225,10 +225,10 @@ def run_pygame():
             scroll_panneau.get(vue_panneau, 0),
             max(0, contenu_hauteur.get(vue_panneau, 0) - ch),
         )
-        hauteur_precedente = max(ch, contenu_hauteur.get(vue_panneau, ch))
-        cst = pygame.Surface((width, hauteur_precedente), pygame.SRCALPHA)
+        cst = pygame.Surface((width, max(1, ch)), pygame.SRCALPHA)
         px = 18  # coordonnées horizontales relatives au panneau
-        py = 0
+        # Dessiner directement dans la fenêtre visible : pas de grande surface de contenu.
+        py = -scroll_precedent
         tribu_rows = []
         kiklos_rows = []
 
@@ -548,7 +548,7 @@ def run_pygame():
                 ]
                 repli = tribu.id in tribus_repliees
                 row_rect = pygame.Rect(px, py, width - 42, 22)
-                tribu_visible = py + 22 >= scroll_precedent and py <= scroll_precedent + ch
+                tribu_visible = py + 22 >= 0 and py <= ch
                 if tribu_visible:
                     tribu_rows.append((row_rect, tribu.id))
                     pygame.draw.rect(cst, (39, 47, 60), row_rect, border_radius=4)
@@ -563,7 +563,7 @@ def run_pygame():
                     continue
                 for agent in membres:
                     ligne_debut = py
-                    kiklos_visible = ligne_debut + 49 >= scroll_precedent and ligne_debut <= scroll_precedent + ch
+                    kiklos_visible = ligne_debut + 49 >= 0 and ligne_debut <= ch
                     if kiklos_visible:
                         vivant = agent.est_vivant()
                         color = agent.couleur_lignee if vivant else MUTED
@@ -583,48 +583,47 @@ def run_pygame():
                 py += 5
 
         # Barre de défilement verticale du panneau.
-        contenu_hauteur[vue_panneau] = py + 24
+        contenu_hauteur[vue_panneau] = py + scroll_precedent + 24
         max_scroll = max(0, contenu_hauteur[vue_panneau] - ch)
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0), max_scroll))
         scroll = scroll_panneau[vue_panneau]
         zone_visible = pygame.Rect(x, content_top, width, ch)
         for cle, (moins, plus, minimum, maximum) in list(parametres_hitboxes.items()):
             parametres_hitboxes[cle] = (
-                pygame.Rect(x + moins.x, content_top + moins.y - scroll, moins.width, moins.height),
-                pygame.Rect(x + plus.x, content_top + plus.y - scroll, plus.width, plus.height),
+                pygame.Rect(x + moins.x, content_top + moins.y + scroll_precedent - scroll, moins.width, moins.height),
+                pygame.Rect(x + plus.x, content_top + plus.y + scroll_precedent - scroll, plus.width, plus.height),
                 minimum, maximum,
             )
         nom_local = parametres_apply_hitbox.pop("nom_local", None)
         if nom_local is not None:
             parametres_apply_hitbox["nom_rect"] = pygame.Rect(
-                x + nom_local.x, content_top + nom_local.y - scroll,
+                x + nom_local.x, content_top + nom_local.y + scroll_precedent - scroll,
                 nom_local.width, nom_local.height,
             )
         appliquer_local = parametres_apply_hitbox.pop("local", None)
         if appliquer_local is not None:
             parametres_apply_hitbox["rect"] = pygame.Rect(
-                x + appliquer_local.x, content_top + appliquer_local.y - scroll,
+                x + appliquer_local.x, content_top + appliquer_local.y + scroll_precedent - scroll,
                 appliquer_local.width, appliquer_local.height,
             )
         for row_rect, tribu_id in tribu_rows:
             rect_ecran = pygame.Rect(
-                x + row_rect.x, content_top + row_rect.y - scroll,
+                x + row_rect.x, content_top + row_rect.y + scroll_precedent - scroll,
                 row_rect.width, row_rect.height,
             ).clip(zone_visible)
             if rect_ecran.width > 0 and rect_ecran.height > 0:
                 tribu_hitboxes.append((rect_ecran, tribu_id))
         for row_rect, agent_id in kiklos_rows:
             rect_ecran = pygame.Rect(
-                x + row_rect.x, content_top + row_rect.y - scroll,
+                x + row_rect.x, content_top + row_rect.y + scroll_precedent - scroll,
                 row_rect.width, row_rect.height,
             ).clip(zone_visible)
             if rect_ecran.width > 0 and rect_ecran.height > 0:
                 kiklos_hitboxes.append((rect_ecran, agent_id))
         old_clip = surface.get_clip()
         surface.set_clip(pygame.Rect(x, content_top, width, ch))
-        hauteur_source = max(0, min(ch, cst.get_height() - scroll))
-        if hauteur_source > 0:
-            surface.blit(cst, (x, content_top), pygame.Rect(0, scroll, width, hauteur_source))
+        if ch > 0:
+            surface.blit(cst, (x, content_top))
         dessiner_scrollbar(surface, x, width, content_top, ch, max_scroll)
         surface.set_clip(old_clip)
 
