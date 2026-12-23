@@ -15,6 +15,24 @@ from src.genetique import Genome, forme_sensorielle, crossover, muter
 from src.faune import Faune
 from src.tribus import Tribu
 
+
+def _distance_sq(a, b):
+    """Distance euclidienne au carré entre deux positions 2D, sans tableau temporaire."""
+    dx = float(a[0]) - float(b[0])
+    dy = float(a[1]) - float(b[1])
+    return dx * dx + dy * dy
+
+
+def _distance(a, b):
+    """Distance euclidienne 2D, sans allocation NumPy temporaire."""
+    return math.sqrt(_distance_sq(a, b))
+
+
+def _distance_generale(a, b):
+    """Distance entre vecteurs de même dimension, calculée sans soustraction NumPy."""
+    return math.hypot(*(float(a[i]) - float(b[i]) for i in range(len(a))))
+
+
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
@@ -128,7 +146,7 @@ class Obstacle:
         self.type = type_obstacle
 
     def contient(self, pos, marge=0.0):
-        return float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - self.pos)) <= self.rayon + marge
+        return _distance_sq(pos, self.pos) <= (self.rayon + marge) ** 2
 
 
 def generer_zones(nb_zones=NB_ZONES):
@@ -180,10 +198,10 @@ def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
             angle = random.uniform(0, 2 * math.pi)
             dist = random.uniform(6.0, zone.rayon * 0.8)
             pos = zone.centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * dist
-            if np.linalg.norm(pos - HOME_POS) < HOME_RADIUS + 14.0:
+            if _distance_sq(pos, HOME_POS) < (HOME_RADIUS + 14.0) ** 2:
                 continue
             rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
-            if any(float(np.linalg.norm(pos - o.pos)) < rayon + o.rayon + 6.0 for o in obstacles):
+            if any(_distance_sq(pos, o.pos) < (rayon + o.rayon + 6.0) ** 2 for o in obstacles):
                 continue
             obstacles.append(Obstacle(oid, pos, rayon, random.choice(OBSTACLE_TYPES)))
             oid += 1
@@ -298,7 +316,7 @@ class MondeDynamique2D:
             agent for agent in self.agents
             if agent.est_vivant()
             and agent.mode == "REPOS"
-            and float(np.linalg.norm(agent.pos - agent.home_pos)) <= agent.home_radius
+            and _distance_sq(agent.pos, agent.home_pos) <= agent.home_radius ** 2
             and agent.age >= AGE_REPRODUCTION_MIN
             and agent.energie >= ENERGIE_REPRODUCTION_MIN
             and agent.cooldown_reproduction <= 0
@@ -310,7 +328,7 @@ class MondeDynamique2D:
                 (a, b) for index, a in enumerate(eligibles)
                 for b in eligibles[index + 1:]
                 if a.tribu_id != b.tribu_id
-                and float(np.linalg.norm(a.home_pos - b.home_pos)) <= DISTANCE_RENCONTRE_INTERTRIBALE
+                and _distance_sq(a.home_pos, b.home_pos) <= DISTANCE_RENCONTRE_INTERTRIBALE ** 2
                 and (a.genome.get("sociabilite") + b.genome.get("sociabilite")) / 2.0
                     >= SEUIL_SOCIABILITE_METISSAGE
             ]
@@ -389,7 +407,7 @@ class MondeDynamique2D:
 
     def zone_at(self, pos):
         """Zone la plus proche d'une position."""
-        return min(self.zones, key=lambda z: float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - z.centre)))
+        return min(self.zones, key=lambda z: _distance_sq(pos, z.centre))
 
     def luminosite(self):
         """Luminosité L(t) continue : 0 (nuit noire) à 1 (plein jour), transitions douces."""
@@ -433,11 +451,11 @@ class MondeDynamique2D:
     def ajouter_obstacle(self, pos):
         """Ajoute un obstacle à la position du clic, sans chevauchement."""
         position = np.clip(np.asarray(pos, dtype=np.float32), 8.0, WORLD_SIZE - 8.0)
-        if any(float(np.linalg.norm(position - tribu.home)) < tribu.home_radius + 10.0
+        if any(_distance_sq(position, tribu.home) < (tribu.home_radius + 10.0) ** 2
                for tribu in self.tribus):
             return None
         rayon = random.uniform(OBSTACLE_RAYON_MIN, OBSTACLE_RAYON_MAX)
-        if any(float(np.linalg.norm(position - ob.pos)) < rayon + ob.rayon + 2.0
+        if any(_distance_sq(position, ob.pos) < (rayon + ob.rayon + 2.0) ** 2
                for ob in self.obstacles):
             return None
         obstacle_id = max((ob.id for ob in self.obstacles), default=-1) + 1
@@ -450,7 +468,7 @@ class MondeDynamique2D:
         position = np.clip(np.asarray(pos, dtype=np.float32), 12.0, WORLD_SIZE - 12.0)
         if not self.position_libre(position, marge=HOME_RADIUS):
             return None
-        if any(float(np.linalg.norm(position - tribu.home)) < DISTANCE_MIN_HOMES_TRIBUS
+        if any(_distance_sq(position, tribu.home) < DISTANCE_MIN_HOMES_TRIBUS ** 2
                for tribu in self.tribus) or len(self.tribus) >= 20:
             return None
         if couleur is None:
@@ -509,7 +527,7 @@ class MondeDynamique2D:
             position = getattr(predateur, "pos", None)
             if position is None:
                 continue
-            if float(np.linalg.norm(agent.pos - np.asarray(position, dtype=np.float32))) <= RAYON_PERCEPTION_PREDATEUR:
+            if _distance_sq(agent.pos, position) <= RAYON_PERCEPTION_PREDATEUR ** 2:
                 return True
         return False
 
@@ -539,7 +557,7 @@ class MondeDynamique2D:
                     random.uniform(12.0, WORLD_SIZE - 12.0),
                     random.uniform(12.0, WORLD_SIZE - 12.0)
                 ], dtype=np.float32)
-                if np.linalg.norm(pos - HOME_POS) > 22.0:
+                if _distance_sq(pos, HOME_POS) > 22.0 ** 2:
                     # Spawn biaisé : les zones fertiles accueillent plus d'objets.
                     if random.random() < 0.25 + 0.75 * self.zone_at(pos).fertilite:
                         break
@@ -585,7 +603,7 @@ class MondeDynamique2D:
                     random.uniform(12.0, WORLD_SIZE - 12.0),
                     random.uniform(12.0, WORLD_SIZE - 12.0),
                 ], dtype=np.float32)
-                if np.linalg.norm(pos - HOME_POS) > 22.0:
+                if _distance_sq(pos, HOME_POS) > 22.0 ** 2:
                     if random.random() < 0.25 + 0.75 * self.zone_at(pos).fertilite:
                         break
         else:
@@ -657,7 +675,7 @@ class MondeDynamique2D:
                 for axis in range(2):
                     if nouvelle_pos[axis] < 8.0 or nouvelle_pos[axis] > WORLD_SIZE - 8.0:
                         obj["vel"][axis] *= -1.0
-                if np.linalg.norm(nouvelle_pos - HOME_POS) < 16.0:
+                if _distance_sq(nouvelle_pos, HOME_POS) < 16.0 ** 2:
                     obj["vel"] *= -1.0
                 if not self.position_libre(nouvelle_pos):
                     # Obstacle infranchissable : demi-tour.
@@ -741,9 +759,9 @@ class MondeDynamique2D:
         for ref in sources:
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
-            if mots[0] is None and np.linalg.norm(v[:2] - r[:2]) <= seuils["forme"]:
+            if mots[0] is None and _distance_generale(v[:2], r[:2]) <= seuils["forme"]:
                 mots[0] = m_ref[0]
-            if mots[1] is None and np.linalg.norm(v[2:5] - r[2:5]) <= seuils["couleur"]:
+            if mots[1] is None and _distance_generale(v[2:5], r[2:5]) <= seuils["couleur"]:
                 mots[1] = m_ref[1]
             if mots[2] is None and abs(v[5] - r[5]) <= seuils["taille"]:
                 mots[2] = m_ref[2]
@@ -795,7 +813,7 @@ class MondeDynamique2D:
             for second in self.agents[index + 1:]:
                 if not second.est_vivant():
                     continue
-                if float(np.linalg.norm(premier.pos - second.pos)) > DISTANCE_RENCONTRE_INTERTRIBALE:
+                if _distance_sq(premier.pos, second.pos) > DISTANCE_RENCONTRE_INTERTRIBALE ** 2:
                     continue
                 intertribale = premier.tribu_id != second.tribu_id
                 if intertribale:
@@ -890,7 +908,7 @@ class MondeDynamique2D:
             candidats = [
                 agent for agent in self.agents
                 if agent.est_vivant()
-                and float(np.linalg.norm(agent.pos - plante.pos)) <= DISTANCE_RECOLTE + 2.0
+                and _distance_sq(agent.pos, plante.pos) <= (DISTANCE_RECOLTE + 2.0) ** 2
             ]
             if len(candidats) < 2:
                 continue
@@ -920,15 +938,15 @@ class MondeDynamique2D:
             candidats = [
                 agent for agent in vivants
                 if agent.mode in ("EXPLORE", "RETOUR")
-                and float(np.linalg.norm(agent.pos - tribu_origine.home)) >=
-                    max(DISTANCE_FONDATION_HOME, tribu_origine.home_radius * 2.0)
+                and _distance_sq(agent.pos, tribu_origine.home) >=
+                    max(DISTANCE_FONDATION_HOME, tribu_origine.home_radius * 2.0) ** 2
             ]
             if len(candidats) < 2:
                 continue
             agent = max(candidats, key=lambda a: (a.genome.get("cohesion_tribu"), -a.id))
             groupe = [
                 membre for membre in candidats
-                if float(np.linalg.norm(membre.pos - agent.pos)) <= DISTANCE_ALLIES_ESSAIMAGE
+                if _distance_sq(membre.pos, agent.pos) <= DISTANCE_ALLIES_ESSAIMAGE ** 2
                 and membre.genome.get("cohesion_tribu") >= 0.20
             ]
             if len(groupe) < 2:
@@ -936,8 +954,8 @@ class MondeDynamique2D:
             position = np.mean([membre.pos for membre in groupe], axis=0)
             zone = self.zone_at(position)
             homes_proches = any(
-                float(np.linalg.norm(position - tribu.home)) <
-                    max(DISTANCE_MIN_HOMES_TRIBUS, tribu.home_radius + 22.0)
+                _distance_sq(position, tribu.home) <
+                    max(DISTANCE_MIN_HOMES_TRIBUS, tribu.home_radius + 22.0) ** 2
                 for tribu in self.tribus
             )
             if (zone.fertilite < FERTILITE_MIN_HOME or homes_proches
@@ -972,7 +990,7 @@ class MondeDynamique2D:
                 if any(
                     autre.id != agent.id
                     and autre.tribu_id == tribu.id
-                    and float(np.linalg.norm(autre.pos - agent.pos)) <= 22.0
+                    and _distance_sq(autre.pos, agent.pos) <= 22.0 ** 2
                     for autre in self.agents
                 ) and tribu.reconnait(agent.signature_sociale(), seuil=0.65):
                     agent.tribus_reconnues.add(tribu.id)
@@ -1007,15 +1025,15 @@ class MondeDynamique2D:
             for cible in self.agents:
                 if cible is attaquant or not cible.est_vivant():
                     continue
-                if float(np.linalg.norm(cible.pos - attaquant.pos)) <= 5.0:
+                if _distance_sq(cible.pos, attaquant.pos) <= 25.0:
                     cibles.append((cible, "kiklos"))
             for animal in self.faune.animaux:
-                if animal.sante > 0.0 and float(np.linalg.norm(animal.pos - attaquant.pos)) <= 5.0:
+                if animal.sante > 0.0 and _distance_sq(animal.pos, attaquant.pos) <= 25.0:
                     cibles.append((animal, "animal"))
             if not cibles:
                 continue
             cible, type_cible = min(
-                cibles, key=lambda item: float(np.linalg.norm(item[0].pos - attaquant.pos))
+                cibles, key=lambda item: _distance_sq(item[0].pos, attaquant.pos)
             )
             cle = (attaquant.id, type_cible, cible.id)
             if cle in attaques:
@@ -1052,7 +1070,7 @@ class MondeDynamique2D:
             puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
             proies_animales = [
                 animal for animal in self.faune.herbivores
-                if float(np.linalg.norm(animal.pos - chasseur.pos)) <= 5.0
+                if _distance_sq(animal.pos, chasseur.pos) <= 25.0
             ]
             if proies_animales:
                 proie = min(proies_animales, key=lambda animal: animal.energie)
@@ -1072,7 +1090,7 @@ class MondeDynamique2D:
             cibles = [
                 cible for cible in self.agents
                 if cible is not chasseur and cible.est_vivant()
-                and float(np.linalg.norm(cible.pos - chasseur.pos)) <= 5.0
+                and _distance_sq(cible.pos, chasseur.pos) <= 25.0
             ]
             if not cibles:
                 continue
@@ -1116,7 +1134,7 @@ class MondeDynamique2D:
         portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
 
         def visible(pos):
-            return float(np.linalg.norm(np.asarray(pos, dtype=np.float32) - agent.pos)) <= portee
+            return _distance_sq(pos, agent.pos) <= portee ** 2
 
         candidats = []
         for plante in self.plantes:
@@ -1141,7 +1159,7 @@ class MondeDynamique2D:
             cle = f"DECOR_ZONE_{zone.id}"
             if cle in self.dictionnaire_elements:
                 continue
-            dist_zone = float(np.linalg.norm(agent.pos - zone.centre))
+            dist_zone = _distance(agent.pos, zone.centre)
             if dist_zone <= max(portee, zone.rayon * 0.45):
                 candidats.append((zone.centre, cle, f"zone {zone.nom}", self._capteur_element(
                     [c / 255.0 for c in zone.couleur], 1.0)))
@@ -1149,7 +1167,7 @@ class MondeDynamique2D:
             return
         pos_cible, cle, categorie, capteur = min(
             candidats,
-            key=lambda item: float(np.linalg.norm(np.asarray(item[0], dtype=np.float32) - agent.pos)),
+            key=lambda item: _distance_sq(item[0], agent.pos),
         )
         mots = self.composer_phrase_5_mots(capteur)
         self.dictionnaire_elements[cle] = {
@@ -1195,7 +1213,7 @@ class MondeDynamique2D:
                 agents_morts.append(ag)
                 self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
                 continue
-            dist_home = float(np.linalg.norm(ag.pos - ag.home_pos))
+            dist_home = _distance(ag.pos, ag.home_pos)
             if dist_home <= ag.home_radius:
                 if ag.mode == "RETOUR":
                     if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
@@ -1306,7 +1324,7 @@ class MondeDynamique2D:
                         ag.pos = nouvelle_pos
                 else:
                     vect_home = ag.home_pos - ag.pos
-                    norm = np.linalg.norm(vect_home)
+                    norm = math.hypot(float(vect_home[0]), float(vect_home[1]))
                     if norm > 0.1:
                         ag.pos += (vect_home / norm) * min(AGENT_STEP_SIZE, norm)
             elif ag.mode == "VERIFIE":
@@ -1323,7 +1341,7 @@ class MondeDynamique2D:
                         ag.mode = "RETOUR"
                 else:
                     cible_obj = next((o for o in self.objets if o["id"] == ag.cible_rumeur["obj_id"]), None)
-                    if cible_obj and np.linalg.norm(ag.pos - cible_obj["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS) * 1.3:
+                    if cible_obj and _distance_sq(ag.pos, cible_obj["pos"]) <= (ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS) * 1.3) ** 2:
                         ag.decouverte = (
                             cible_obj["id"], ag.cible_rumeur["mots"],
                             list(ag.chemin_aller), cible_obj["capteur"], "VERIF"
@@ -1333,7 +1351,7 @@ class MondeDynamique2D:
                     ag.mode = "RETOUR"
             elif ag.mode == "EXPLORE":
                 objet_rapide_proche = any(
-                    o["attributs"][4] == "rapide" and np.linalg.norm(ag.pos - o["pos"]) <= PERCEPTION_RADIUS * 1.4
+                    o["attributs"][4] == "rapide" and _distance_sq(ag.pos, o["pos"]) <= (PERCEPTION_RADIUS * 1.4) ** 2
                     for o in self.objets
                 )
                 ag.emotions.mettre_a_jour_pas(dist_home, objet_rapide_proche=objet_rapide_proche)
@@ -1355,9 +1373,7 @@ class MondeDynamique2D:
                             d = min(
                                 dirs_valides,
                                 key=lambda direction: min(
-                                    float(np.linalg.norm(
-                                        ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE - plante.pos
-                                    ))
+                                    _distance_sq(ag.pos + DIRECTIONS[direction] * AGENT_STEP_SIZE, plante.pos)
                                     for plante in self.plantes
                                 ),
                             )
@@ -1367,7 +1383,7 @@ class MondeDynamique2D:
                         ag.chemin_aller.append(d)
                         objets_vus = [
                             o for o in self.objets
-                            if np.linalg.norm(ag.pos - o["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
+                            if _distance_sq(ag.pos, o["pos"]) <= ag.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS) ** 2
                         ]
                         if objets_vus:
                             obj = objets_vus[0]
@@ -1389,10 +1405,10 @@ class MondeDynamique2D:
             if ag.energie < ENERGIE_MAX:
                 plantes_proches = sorted(
                     self.plantes,
-                    key=lambda plante: float(np.linalg.norm(ag.pos - plante.pos)),
+                    key=lambda plante: _distance_sq(ag.pos, plante.pos),
                 )
                 for plante in plantes_proches:
-                    if np.linalg.norm(ag.pos - plante.pos) <= DISTANCE_RECOLTE:
+                    if _distance_sq(ag.pos, plante.pos) <= DISTANCE_RECOLTE ** 2:
                         if self.recolter_plante(ag, plante) > 0.0:
                             break
             # Effets de zone : coût de déplacement climatique, gain selon fertilité.
