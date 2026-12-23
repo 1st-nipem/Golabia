@@ -1338,9 +1338,10 @@ def run_pygame():
             steps = 0
             while accumulator >= STEP_INTERVAL_MS and steps < max_steps_per_frame:
                 monde.step()
-                historique_observatoire.append(_snapshot_observatoire(monde))
-                if len(historique_observatoire) > 180:
-                    del historique_observatoire[:-180]
+                if monde.tour % 5 == 0:
+                    historique_observatoire.append(_snapshot_observatoire(monde))
+                    if len(historique_observatoire) > 180:
+                        del historique_observatoire[:-180]
                 accumulator -= STEP_INTERVAL_MS
                 steps += 1
             # Si le retard dépasse le budget de cette frame, on abandonne
