@@ -116,6 +116,23 @@ def _snapshot_observatoire(monde):
     }
 
 
+def _tribus_triees_par_population(monde):
+    """Trie les tribus par nombre de Kiklos vivants, de la plus peuplée à la moins peuplée."""
+    populations = {
+        tribu.id: sum(
+            1 for agent in monde.agents
+            if agent.tribu_id == tribu.id and agent.est_vivant()
+        )
+        for tribu in monde.tribus
+    }
+    return sorted(monde.tribus, key=lambda tribu: populations[tribu.id], reverse=True)
+
+
+def _doit_actualiser_observatoire(tour):
+    """L'observatoire échantillonne le monde au premier tour puis tous les 300 tours."""
+    return int(tour) >= 1 and (int(tour) - 1) % 300 == 0
+
+
 def run_pygame():
     pygame.init()
     pygame.display.set_caption("Golabia — Simulation")
@@ -153,7 +170,7 @@ def run_pygame():
     infos_cache = {"key": None, "rows": []}
     fond_statique = None
     fond_statique_key = None
-    historique_observatoire = [_snapshot_observatoire(monde)]
+    historique_observatoire = []
     parametres_edites = dict(monde.parametres_initiaux)
     parametres_hitboxes = {}
     parametres_apply_hitbox = {"rect": None}
@@ -594,7 +611,7 @@ def run_pygame():
             draw_text(cst, "KIKLOS PAR TRIBU", px, py, MUTED, small)
             py += 22
             registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
-            for tribu in monde.tribus:
+            for tribu in _tribus_triees_par_population(monde):
                 membres_historiques = getattr(tribu, "membres_historiques", tribu.membres)
                 membres = sorted(
                     (registre[agent_id] for agent_id in membres_historiques if agent_id in registre),
@@ -1400,7 +1417,7 @@ def run_pygame():
             steps = 0
             while accumulator >= STEP_INTERVAL_MS and steps < max_steps_per_frame:
                 monde.step()
-                if monde.tour % 5 == 0:
+                if _doit_actualiser_observatoire(monde.tour):
                     historique_observatoire.append(_snapshot_observatoire(monde))
                     if len(historique_observatoire) > 180:
                         del historique_observatoire[:-180]
