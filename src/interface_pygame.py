@@ -17,7 +17,7 @@ from src.monde import (
     MondeDynamique2D,
     WORLD_SIZE,
 )
-from src.constantes import RAYON_TERRITOIRE_TRIBU
+from src.constantes import RAYON_TERRITOIRE_TRIBU, ZONE_NOMS
 from src.genetique import GENES_DEFAUT
 
 WINDOW_WIDTH = 1260
@@ -144,7 +144,27 @@ def run_pygame():
     title_font = pygame.font.SysFont("segoeui", 23, bold=True)
     button_font = pygame.font.SysFont("segoeui", 16, bold=True)
 
-    monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+    monde = None  # Créé depuis l'écran de démarrage.
+    ecran_demarrage = {
+        "taille_monde": 600,
+        "nb_tribus": 1,
+        "kiklos_par_tribu": 6,
+        "plantes": 100,
+        "obstacles": 3,
+        "capacite_tribu": 6,
+        "nom_tribu": "Kavelo",
+        "nom_edit": False,
+        "zones_actives": {nom: True for nom in ZONE_NOMS},
+        "hitboxes": {},
+        "champs": (
+            ("taille_monde", "Dimensions du monde", 200, 2000, 50),
+            ("nb_tribus", "Nombre de tribus", 1, 8, 1),
+            ("kiklos_par_tribu", "Kiklos par tribu", 1, 40, 1),
+            ("plantes", "Végétaux (plantes)", 0, 400, 10),
+            ("obstacles", "Obstacles", 0, 100, 1),
+            ("capacite_tribu", "Capacité par tribu", 1, 30, 1),
+        ),
+    }
     running = True
     paused = False
     speed = 1.0
@@ -171,7 +191,7 @@ def run_pygame():
     fond_statique = None
     fond_statique_key = None
     historique_observatoire = []
-    parametres_edites = dict(monde.parametres_initiaux)
+    parametres_edites = {}
     parametres_hitboxes = {}
     parametres_apply_hitbox = {"rect": None}
     nom_tribu_en_edition = False
@@ -229,6 +249,111 @@ def run_pygame():
         x = (point[0] - ox) / scale
         y = WORLD_SIZE - (point[1] - oy) / scale
         return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
+
+    def demarrer_simulation():
+        nonlocal monde, paused, selection, selected_id, status_message
+        zones = [nom for nom in ZONE_NOMS if ecran_demarrage["zones_actives"].get(nom)]
+        if not zones:
+            zones = [ZONE_NOMS[0]]
+        parametres = {
+            "taille_monde": ecran_demarrage["taille_monde"],
+            "zones_actives": zones,
+            "nb_tribus": ecran_demarrage["nb_tribus"],
+            "kiklos_par_tribu": ecran_demarrage["kiklos_par_tribu"],
+            "plantes": ecran_demarrage["plantes"],
+            "obstacles": ecran_demarrage["obstacles"],
+            "capacite_tribu": ecran_demarrage["capacite_tribu"],
+            "nom_tribu": ecran_demarrage["nom_tribu"],
+        }
+        monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE, parametres=parametres)
+        parametres_edites.clear()
+        parametres_edites.update(monde.parametres_initiaux)
+        historique_observatoire.clear()
+        historique_observatoire.append(_snapshot_observatoire(monde))
+        paused = True
+        selection = None
+        selected_id = None
+        status_message = "Monde créé — simulation en pause (Espace ou Play)"
+
+    def gerer_evenement_demarrage(event):
+        if event.type == pygame.KEYDOWN:
+            if ecran_demarrage["nom_edit"]:
+                if event.key == pygame.K_RETURN:
+                    ecran_demarrage["nom_edit"] = False
+                elif event.key == pygame.K_BACKSPACE:
+                    ecran_demarrage["nom_tribu"] = ecran_demarrage["nom_tribu"][:-1]
+                elif event.unicode and event.unicode.isprintable() and len(ecran_demarrage["nom_tribu"]) < 18:
+                    ecran_demarrage["nom_tribu"] += event.unicode
+            return
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return
+        hitboxes = ecran_demarrage["hitboxes"]
+        for cle, (moins, plus, minimum, maximum, pas) in hitboxes.get("champs", {}).items():
+            if moins.collidepoint(event.pos):
+                ecran_demarrage[cle] = max(minimum, int(ecran_demarrage[cle]) - pas)
+                return
+            if plus.collidepoint(event.pos):
+                ecran_demarrage[cle] = min(maximum, int(ecran_demarrage[cle]) + pas)
+                return
+        for nom, case in hitboxes.get("zones", {}).items():
+            if case.collidepoint(event.pos):
+                ecran_demarrage["zones_actives"][nom] = not ecran_demarrage["zones_actives"].get(nom, True)
+                return
+        champ_nom = hitboxes.get("nom")
+        if champ_nom and champ_nom.collidepoint(event.pos):
+            ecran_demarrage["nom_edit"] = True
+            return
+        bouton = hitboxes.get("demarrer")
+        if bouton and bouton.collidepoint(event.pos):
+            demarrer_simulation()
+
+    def dessiner_ecran_demarrage():
+        width, height = screen.get_size()
+        screen.fill(BACKGROUND)
+        hitboxes = ecran_demarrage["hitboxes"]
+        hitboxes.clear()
+        draw_text(screen, "GOLABIA — CONFIGURATION DU MONDE", 60, 44, TEXT, title_font)
+        draw_text(screen, "Ajustez les paramètres puis cliquez sur DÉMARRER.", 60, 76, MUTED, small)
+        py = 120
+        draw_text(screen, "Nom de la première tribu (cliquez puis tapez)", 60, py, MUTED, tiny)
+        py += 16
+        nom_rect = pygame.Rect(60, py, 320, 24)
+        pygame.draw.rect(screen, (39, 47, 60), nom_rect, border_radius=3)
+        draw_text(screen, ecran_demarrage["nom_tribu"], nom_rect.x + 6, nom_rect.y + 5,
+                  TEXT if ecran_demarrage["nom_edit"] else MUTED, small)
+        hitboxes["nom"] = nom_rect
+        py += 44
+        for cle, libelle, minimum, maximum, pas in ecran_demarrage["champs"]:
+            draw_text(screen, libelle, 60, py + 5, TEXT, small)
+            moins = pygame.Rect(400, py, 24, 24)
+            plus = pygame.Rect(500, py, 24, 24)
+            pygame.draw.rect(screen, (54, 66, 83), moins, border_radius=3)
+            pygame.draw.rect(screen, (54, 66, 83), plus, border_radius=3)
+            draw_text(screen, "−", moins.x + 9, moins.y + 5, TEXT, small)
+            draw_text(screen, "+", plus.x + 9, plus.y + 4, TEXT, small)
+            valeur = ecran_demarrage[cle]
+            valeur_img = cached_render(small, str(valeur), True, (160, 205, 255))
+            screen.blit(valeur_img, (470 - valeur_img.get_width() // 2, py + 5))
+            hitboxes.setdefault("champs", {})[cle] = (moins, plus, minimum, maximum, pas)
+            py += 36
+        draw_text(screen, "ZONES GÉOGRAPHIQUES PRÉSENTES", 60, py + 8, MUTED, small)
+        py += 34
+        colonnes = 3
+        for index, nom in enumerate(ZONE_NOMS):
+            colonne = index % colonnes
+            case = pygame.Rect(60 + colonne * 170, py + (index // colonnes) * 30, 18, 18)
+            pygame.draw.rect(screen, (54, 66, 83), case, border_radius=3)
+            if ecran_demarrage["zones_actives"].get(nom, True):
+                pygame.draw.rect(screen, GREEN, case.inflate(-6, -6), border_radius=2)
+            draw_text(screen, nom, case.right + 8, case.y + 1, TEXT, small)
+            hitboxes.setdefault("zones", {})[nom] = case
+        py += 34 * ((len(ZONE_NOMS) + colonnes - 1) // colonnes) + 24
+        bouton = pygame.Rect(60, py, 220, 44)
+        pygame.draw.rect(screen, GREEN, bouton, border_radius=7)
+        texte = cached_render(button_font, "DÉMARRER", True, (255, 255, 255))
+        screen.blit(texte, (bouton.centerx - texte.get_width() // 2,
+                            bouton.centery - texte.get_height() // 2))
+        hitboxes["demarrer"] = bouton
 
     def draw_agent(surface, agent, rect):
         color = agent.couleur_lignee
@@ -546,6 +671,8 @@ def run_pygame():
                 ("Carte", f"{WORLD_SIZE:g} × {WORLD_SIZE:g}"),
                 ("Kiklos vivants", monde.compter_kiklos_vivants()),
                 ("Kiklos créés", monde.compter_kiklos_total()),
+                ("Morts naturels", getattr(monde, "morts_naturels", 0)),
+                ("Morts de faim", getattr(monde, "morts_famine", 0)),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
                 ("Objets", len(monde.objets)),
                 ("Plantes", len(monde.plantes)),
@@ -568,7 +695,9 @@ def run_pygame():
             draw_text(cst, "PARAMÈTRES INITIAUX (APPLIQUER = RESET)", px, py, MUTED, tiny)
             py += 22
             reglages = (
-                ("kiklos", "Kiklos initiaux", 1, 80),
+                ("kiklos_par_tribu", "Kiklos par tribu", 1, 40),
+                ("nb_tribus", "Tribus initiales", 1, 8),
+                ("taille_monde", "Taille du monde", 200, 2000),
                 ("plantes", "Plantes", 0, 100),
                 ("obstacles", "Obstacles", 0, 80),
                 ("herbivores", "Herbivores", 0, 80),
@@ -630,7 +759,11 @@ def run_pygame():
                     draw_text(cst, "▸" if repli else "▾", px + 4, py + 3, TEXT, tiny)
                     pygame.draw.circle(cst, tribu.couleur, (px + 24, py + 11), 5)
                     draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
-                    compte = f"{len(vivants)} vivants / {len(membres)} total"
+                    morts_famine_tribu = getattr(tribu, "morts_famine", 0)
+                    morts_naturels_tribu = getattr(tribu, "morts_naturels", 0)
+                    compte = (f"{len(vivants)} vivants / {len(membres)} · morts"
+                              f" {morts_naturels_tribu + morts_famine_tribu}"
+                              f" (naturels {morts_naturels_tribu}, faim {morts_famine_tribu})")
                     compte_img = cached_render(tiny, compte, True, MUTED)
                     cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
                 py += 27
@@ -785,10 +918,7 @@ def run_pygame():
                 ("Mode", agent.mode), ("Énergie", f"{agent.energie:.0f}"),
                 ("Santé", f"{agent.sante:.0f}"), ("Âge", f"{agent.age}/{agent.longevite}"),
                 ("Parents", parents),
-                ("Grands-parents", famille(grands_parents)),
-                ("Fratrie", famille(fratrie)),
                 ("Enfants", famille(enfants)),
-                ("Petits-enfants", famille(petits_enfants)),
                 ("Confiance", f"{emo.confiance:.2f}"), ("Curiosité", f"{emo.curiosite:.2f}"),
                 ("Calme", f"{emo.calme:.2f}"), ("Sociabilité", f"{emo.sociabilite:.2f}"),
                 ("", ""),
@@ -875,6 +1005,71 @@ def run_pygame():
             infos_cache["key"] = cle
         return infos_cache["rows"]
 
+    def dessiner_arbre_genealogique(surface, px, x, width, py, agent_id):
+        """Arbre généalogique : aïeux au-dessus, descendants en dessous."""
+        registre = getattr(monde, "registre_agents", {})
+        agent = registre.get(agent_id)
+        if agent is None:
+            return py
+        enfants_par_parent = getattr(monde, "enfants_par_parent", {})
+
+        def trier(ids, limite=4):
+            return sorted(ids, key=lambda i: i)[:limite]
+
+        grands_parents = trier({
+            grand_id
+            for parent_id in agent.parents
+            for parent in [registre.get(parent_id)]
+            if parent is not None
+            for grand_id in parent.parents
+        })
+        parents = trier(agent.parents)
+        enfants = trier(enfants_par_parent.get(agent.id, ()))
+        draw_text(surface, "GÉNÉALOGIE", px, py, MUTED, tiny)
+        py += 22
+        centre_x = x + (width - 30) / 2
+        positions = {}
+        niveaux = (
+            ("Aïeux", grands_parents),
+            ("Parents", parents),
+            ("", [agent.id]),
+            ("Enfants", enfants),
+        )
+        for titre, ids in niveaux:
+            if titre:
+                draw_text(surface, titre, px, py, MUTED, tiny)
+                py += 14
+            if not ids:
+                py += 8
+                continue
+            espacement = min(70, (width - 60) / max(1, len(ids)))
+            debut = centre_x - espacement * (len(ids) - 1) / 2
+            for index, identifiant in enumerate(ids):
+                noeud = registre.get(identifiant)
+                cx = debut + index * espacement
+                cy = py + 8
+                positions[identifiant] = (cx, cy)
+                vivant = noeud is not None and noeud.est_vivant()
+                couleur = noeud.couleur_lignee if noeud is not None else (120, 126, 138)
+                pygame.draw.circle(surface, couleur, (int(cx), int(cy)), 7)
+                if not vivant:
+                    pygame.draw.circle(surface, (90, 96, 108), (int(cx), int(cy)), 7, 2)
+                if identifiant == agent.id:
+                    pygame.draw.circle(surface, (30, 34, 44), (int(cx), int(cy)), 10, 2)
+                etiquette = f"K{identifiant + 1}"
+                img = cached_render(tiny, etiquette, True, TEXT)
+                surface.blit(img, (cx - img.get_width() / 2, cy + 10))
+            py += 32
+        for enfant_id in (*parents, *enfants):
+            noeud = registre.get(enfant_id)
+            if noeud is None:
+                continue
+            for parent_id in noeud.parents:
+                if parent_id in positions and enfant_id in positions:
+                    pygame.draw.line(surface, (95, 108, 128),
+                                     positions[parent_id], positions[enfant_id], 1)
+        return py
+
     def draw_info_panel(surface, x, y, width, height):
         """Panneau indépendant à droite : fiche de l'élément sélectionné."""
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
@@ -884,6 +1079,11 @@ def run_pygame():
 
         rows = infos_du_element_selectionne()
         py = y + 66
+        if selection and selection[0] == "kiklos":
+            py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
+            py += 6
+            pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
+            py += 10
         if not rows:
             draw_text(surface, "Aucun élément sélectionné.", px, py, MUTED, small)
             py += 26
@@ -948,6 +1148,10 @@ def run_pygame():
         nonlocal creation_field_rects, creation_buttons, veil_surface, veil_surface_size
         width, height = screen.get_size()
         screen.fill(BACKGROUND)
+        if monde is None:
+            dessiner_ecran_demarrage()
+            pygame.display.flip()
+            return
         map_rect = map_rect_for(width, height)
         pygame.draw.rect(screen, MAP_BG, map_rect, border_radius=8)
         inner = map_rect.inflate(-26, -26)
@@ -965,8 +1169,12 @@ def run_pygame():
             ancien_clip_fond = fond_statique.get_clip()
             fond_statique.set_clip(map_rect)
             for zone in monde.zones:
-                cz = world_to_screen(zone.centre, inner)
-                pygame.draw.circle(fond_statique, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
+                sommets = [world_to_screen(point, inner) for point in zone.points]
+                if len(sommets) >= 3:
+                    pygame.draw.polygon(fond_statique, zone.couleur, sommets)
+                else:
+                    cz = world_to_screen(zone.centre, inner)
+                    pygame.draw.circle(fond_statique, zone.couleur, cz, max(2, int(zone.rayon * scale)), 0)
             for ob in monde.obstacles:
                 oc = world_to_screen(ob.pos, inner)
                 couleur_ob = (124, 128, 136) if ob.type == "rocher" else (48, 108, 188)
@@ -1135,6 +1343,10 @@ def run_pygame():
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+                continue
+            if monde is None:
+                gerer_evenement_demarrage(event)
+                continue
             elif event.type == pygame.VIDEORESIZE:
                 screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
             elif event.type == pygame.KEYDOWN:
@@ -1362,7 +1574,7 @@ def run_pygame():
                         status_message = "Simulation en pause" if paused else "Simulation en cours"
                     elif rects["reset"].collidepoint(event.pos):
                         if paused:
-                            monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE)
+                            monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE, parametres=dict(parametres_edites))
                             historique_observatoire = [_snapshot_observatoire(monde)]
                             accumulator = 0
                             selected_id = None
@@ -1408,7 +1620,7 @@ def run_pygame():
                 else:
                     defiler(-int(event.y * 45))
 
-        if not paused:
+        if monde is not None and not paused:
             # Évite le "spiral of death" : un frame lent ne doit pas déclencher
             # une rafale illimitée de tours qui bloque à nouveau la boucle UI.
             dt = min(dt, 100)
