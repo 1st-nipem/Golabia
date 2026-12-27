@@ -139,3 +139,20 @@ DISTANCE_RENCONTRE_INTERTRIBALE = 12.0
 DISTANCE_ALLIES_ESSAIMAGE = 60.0
 SEUIL_SOCIABILITE_METISSAGE = 0.55
 COUT_CONFLIT_RESSOURCE = 0.35
+
+
+def appliquer_taille_monde(taille):
+    """Redimensionne le monde et propage les constantes aux modules déjà importés."""
+    global WORLD_SIZE, HOME_POS
+    taille = max(200.0, min(2400.0, float(taille)))
+    WORLD_SIZE = float(taille)
+    HOME_POS = np.array([WORLD_SIZE / 2.0, WORLD_SIZE / 2.0], dtype=np.float32)
+    import sys
+    for nom_module in ("src.monde", "src.faune", "src.nourriture", "src.interface_pygame"):
+        module = sys.modules.get(nom_module)
+        if module is None:
+            continue
+        if hasattr(module, "WORLD_SIZE"):
+            module.WORLD_SIZE = WORLD_SIZE
+        if hasattr(module, "HOME_POS"):
+            module.HOME_POS = HOME_POS
