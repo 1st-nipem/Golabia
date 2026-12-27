@@ -148,6 +148,26 @@ class Agent:
         self.mode = "REPOS"
 
 
+def generer_forme_zone(centre, rayon, nb_sommets=16):
+    """Contour polygonal aléatoire et lissé : chaque zone possède une forme unique."""
+    profils = [random.uniform(0.68, 1.14) for _ in range(nb_sommets)]
+    for _ in range(2):
+        profils = [
+            (profils[i - 1] + 2.0 * profils[i] + profils[(i + 1) % nb_sommets]) / 4.0
+            for i in range(nb_sommets)
+        ]
+    moyenne = sum(profils) / nb_sommets
+    centre = np.asarray(centre, dtype=np.float32)
+    return [
+        centre + np.array(
+            [math.cos(2.0 * math.pi * i / nb_sommets),
+             math.sin(2.0 * math.pi * i / nb_sommets)],
+            dtype=np.float32,
+        ) * (rayon * profil / moyenne)
+        for i, profil in enumerate(profils)
+    ]
+
+
 class Zone:
     """Zone climatique de première classe : ses propriétés sont appliquées, pas décoratives."""
 
@@ -164,6 +184,27 @@ class Zone:
         base = palette[int(zone_id) % len(palette)]
         contraste = 0.82 + 0.28 * self.fertilite
         self.couleur = tuple(int(np.clip(v * contraste, 0, 255)) for v in base)
+        # Forme irrégulière propre à chaque zone (contour polygonal aléatoire).
+        self.points = generer_forme_zone(self.centre, self.rayon)
+
+    def contient(self, pos):
+        """Test d'appartenance au polygone irrégulier de la zone."""
+        points = self.points
+        if not points or len(points) < 3:
+            return _distance_sq(pos, self.centre) <= self.rayon ** 2
+        x = float(pos[0])
+        y = float(pos[1])
+        inside = False
+        j = len(points) - 1
+        for i in range(len(points)):
+            xi, yi = float(points[i][0]), float(points[i][1])
+            xj, yj = float(points[j][0]), float(points[j][1])
+            if (yi > y) != (yj > y):
+                x_intersect = (xj - xi) * (y - yi) / (yj - yi) + xi
+                if x < x_intersect:
+                    inside = not inside
+            j = i
+        return inside
 
 
 class Obstacle:
@@ -179,15 +220,26 @@ class Obstacle:
         return _distance_sq(pos, self.pos) <= (self.rayon + marge) ** 2
 
 
-def generer_zones(nb_zones=NB_ZONES):
-    """Génère les zones climatiques en grille 3x2 couvrant le monde."""
+def generer_zones(nb_zones=NB_ZONES, taille=None, noms=None):
+    """Génère des zones climatiques aux formes aléatoires couvrant le monde."""
+    taille = float(WORLD_SIZE if taille is None else taille)
+    nb_zones = max(1, int(nb_zones))
+    noms = list(noms) if noms else list(ZONE_NOMS)
+    cols = max(1, int(math.ceil(math.sqrt(nb_zones))))
+    rows = max(1, int(math.ceil(nb_zones / cols)))
+    largeur_cellule = taille / cols
+    hauteur_cellule = taille / rows
+    rayon = 0.62 * math.hypot(largeur_cellule, hauteur_cellule)
     zones = []
-    cols, rows = 3, 2
-    rayon = math.hypot(WORLD_SIZE / (cols * 2), WORLD_SIZE / (rows * 2)) * 0.95
     idx = 0
     for r in range(rows):
         for c in range(cols):
-            centre = ((c + 0.5) * WORLD_SIZE / cols, (r + 0.5) * WORLD_SIZE / rows)
+            if idx >= nb_zones:
+                break
+            centre = (
+                (c + 0.5) * largeur_cellule + random.uniform(-0.12, 0.12) * largeur_cellule,
+                (r + 0.5) * hauteur_cellule + random.uniform(-0.12, 0.12) * hauteur_cellule,
+            )
             temperature = random.uniform(0.0, 1.0)
             humidite = random.uniform(0.0, 1.0)
             fertilite = float(np.clip(
@@ -241,6 +293,10 @@ def generer_obstacles(zones, nb_par_zone=NB_OBSTACLES_PAR_ZONE, nb_total=None):
 
 PARAMETRES_INITIAUX_DEFAUT = {
     "kiklos": NUM_AGENTS,
+    "kiklos_par_tribu": 6,
+    "nb_tribus": 1,
+    "taille_monde": WORLD_SIZE,
+    "zones_actives": list(ZONE_NOMS),
     "plantes": NB_PLANTES,
     "obstacles": NB_OBSTACLES_INITIAUX,
     "herbivores": 0,
@@ -256,7 +312,19 @@ class MondeDynamique2D:
         self.parametres_initiaux = dict(PARAMETRES_INITIAUX_DEFAUT)
         if parametres:
             self.parametres_initiaux.update(parametres)
-        self.parametres_initiaux["kiklos"] = max(1, int(self.parametres_initiaux["kiklos"]))
+        # Redimensionnement du monde AVANT toute génération spatiale.
+        appliquer_taille_monde(self.parametres_initiaux.get("taille_monde", WORLD_SIZE))
+        self.parametres_initiaux["taille_monde"] = float(WORLD_SIZE)
+        self.parametres_initiaux["nb_tribus"] = max(1, min(8, int(self.parametres_initiaux.get("nb_tribus", 1))))
+        self.parametres_initiaux["kiklos_par_tribu"] = max(1, int(self.parametres_initiaux.get("kiklos_par_tribu", 6)))
+        self.parametres_initiaux["kiklos"] = (
+            self.parametres_initiaux["nb_tribus"] * self.parametres_initiaux["kiklos_par_tribu"]
+        )
+        zones_demandees = self.parametres_initiaux.get("zones_actives") or list(ZONE_NOMS)
+        if isinstance(zones_demandees, str):
+            zones_demandees = [zones_demandees]
+        zones_demandees = [str(nom) for nom in zones_demandees][:8] or list(ZONE_NOMS)[:1]
+        self.parametres_initiaux["zones_actives"] = zones_demandees
         for cle in ("plantes", "obstacles", "herbivores", "predateurs"):
             self.parametres_initiaux[cle] = max(0, int(self.parametres_initiaux[cle]))
         self.parametres_initiaux["capacite_tribu"] = max(1, int(self.parametres_initiaux["capacite_tribu"]))
@@ -264,7 +332,13 @@ class MondeDynamique2D:
         self.tour = 0
         self._dans_step = False
         self._initialisation_en_cours = False
-        self.zones = generer_zones()
+        self.morts_famine = 0
+        self.morts_naturels = 0
+        self.zones = generer_zones(
+            nb_zones=len(zones_demandees),
+            taille=self.parametres_initiaux["taille_monde"],
+            noms=zones_demandees,
+        )
         self.zones_par_id = {zone.id: zone for zone in self.zones}
         self.obstacles = generer_obstacles(self.zones, nb_total=self.parametres_initiaux["obstacles"])
         self.plantes = generer_plantes(self.zones, self.obstacles, nb_plantes=self.parametres_initiaux["plantes"])
@@ -313,21 +387,42 @@ class MondeDynamique2D:
         self.grille_faune.reconstruire(self.faune.animaux)
         self._initialisation_en_cours = False
         self.tribus = []
-        for tribu_id, couleur in (
-            (0, (218, 164, 75)),
-        ):
-            # Tous les Kiklos initiaux forment une seule tribu.
-            membres = list(self.agents)
-            # La morphologie fondatrice est commune ; seules de petites variations subsistent.
+        nb_tribus = self.parametres_initiaux["nb_tribus"]
+        par_tribu = self.parametres_initiaux["kiklos_par_tribu"]
+        couleurs_tribus = [
+            (218, 164, 75), (84, 140, 215), (95, 175, 105), (150, 90, 190),
+            (215, 95, 90), (110, 190, 190), (190, 150, 110), (145, 150, 160),
+        ]
+        centre_monde = np.array([WORLD_SIZE / 2.0, WORLD_SIZE / 2.0], dtype=np.float32)
+        for tribu_id in range(nb_tribus):
+            if nb_tribus == 1:
+                home_tribu = centre_monde.copy()
+            else:
+                angle_home = 2.0 * math.pi * tribu_id / nb_tribus + random.uniform(-0.2, 0.2)
+                distance_home = WORLD_SIZE * 0.28
+                home_tribu = np.clip(
+                    centre_monde + np.array(
+                        [math.cos(angle_home), math.sin(angle_home)], dtype=np.float32
+                    ) * distance_home,
+                    60.0, WORLD_SIZE - 60.0,
+                )
+            membres = self.agents[tribu_id * par_tribu:(tribu_id + 1) * par_tribu]
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
-            self.tribus.append(Tribu(
-                tribu_id, nom=self.parametres_initiaux["nom_tribu"],
-                couleur=couleur, signature=signature,
-            ))
-            self.tribus[-1].capacite = self.parametres_initiaux["capacite_tribu"]
+            nom_tribu = (
+                self.parametres_initiaux["nom_tribu"] if tribu_id == 0 else Tribu.generer_nom(tribu_id)
+            )
+            tribu = Tribu(
+                tribu_id, nom=nom_tribu, couleur=couleurs_tribus[tribu_id % len(couleurs_tribus)],
+                signature=signature, home=home_tribu, home_radius=max(HOME_RADIUS, 18.0),
+            )
+            tribu.capacite = self.parametres_initiaux["capacite_tribu"]
             for agent in membres:
-                self.tribus[-1].accueillir(agent)
+                tribu.accueillir(agent)
+                agent.pos = tribu.home + np.array(
+                    [random.uniform(-4.0, 4.0), random.uniform(-4.0, 4.0)], dtype=np.float32
+                )
+            self.tribus.append(tribu)
         self.tribus_par_id = {tribu.id: tribu for tribu in self.tribus}
         self.prochaine_tribu_id = len(self.tribus)
         self._dernier_essaimage_tour = -DELAI_ESSAIMAGE
@@ -460,8 +555,27 @@ class MondeDynamique2D:
         tribu = self._tribu_par_id(tribu_id)
         return len(getattr(tribu, "membres_historiques", ())) if tribu else 0
 
+    def _constater_deces(self, agent, agents_morts):
+        """Classe la mort : de faim (énergie épuisée) ou naturelle (vieillesse, santé)."""
+        tribu = self._tribu_par_id(agent.tribu_id)
+        if agent.energie <= 0.0 and agent.age < agent.longevite:
+            self.morts_famine += 1
+            if tribu:
+                tribu.morts_famine += 1
+            cause = "de faim"
+        else:
+            self.morts_naturels += 1
+            if tribu:
+                tribu.morts_naturels += 1
+            cause = "naturellement (vieillesse)" if agent.age >= agent.longevite else "naturellement (santé)"
+        agents_morts.append(agent)
+        self.logs.append(f"[T{self.tour}] Kiklos {agent.id + 1} mort {cause}")
+
     def zone_at(self, pos):
-        """Zone la plus proche d'une position."""
+        """Zone contenant la position (polygone), sinon la plus proche."""
+        for zone in self.zones:
+            if zone.contient(pos):
+                return zone
         return min(self.zones, key=lambda z: _distance_sq(pos, z.centre))
 
     def luminosite(self):
@@ -1366,8 +1480,7 @@ class MondeDynamique2D:
                 ag.cooldown_reproduction -= 1
             ag.age += 1
             if not ag.est_vivant():
-                agents_morts.append(ag)
-                self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
+                self._constater_deces(ag, agents_morts)
                 continue
             dist_home = _distance(ag.pos, ag.home_pos)
             if dist_home <= ag.home_radius:
@@ -1589,8 +1702,7 @@ class MondeDynamique2D:
             if dist_home > ag.home_radius and depassement > 0.0:
                 ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (1.0 + 4.0 * depassement))
             if not ag.est_vivant():
-                agents_morts.append(ag)
-                self.logs.append(f"[T{self.tour}] Kiklos {ag.id + 1} mort (énergie, santé ou vieillesse)")
+                self._constater_deces(ag, agents_morts)
             ag.trajectoire_visuelle.append(ag.pos.copy())
             if len(ag.trajectoire_visuelle) > 8:
                 ag.trajectoire_visuelle.pop(0)

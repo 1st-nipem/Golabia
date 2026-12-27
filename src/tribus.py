@@ -67,6 +67,9 @@ class Tribu:
         self.memoire_nav = _BoundedList(128)
         self.capacite = CAPACITE_TRIBU
         self.pression_surpopulation = 0.0
+        # Statistiques de mortalité propres à la tribu.
+        self.morts_famine = 0
+        self.morts_naturels = 0
 
     @staticmethod
     def generer_nom(tribu_id=None):
