@@ -1134,9 +1134,15 @@ class MondeDynamique2D:
         """Désigne un dominant par plante disputée et rend le conflit coûteux."""
         self._priorite_recolte = {}
         for plante in self.plantes:
+            # Seuls les Kiklos capables de consommer des plantes participent
+            # à la compétition. Un carnivore ne doit jamais réserver une plante
+            # puis empêcher un végétarien de la récolter.
+            if plante.energie <= ENERGIE_MIN_PLANTE:
+                continue
             candidats = [
                 agent for agent in self.grille_agents.proches(plante.pos, DISTANCE_RECOLTE + 2.0)
                 if agent.est_vivant()
+                and agent.genome.get("regime_alimentaire") < SEUIL_REGIME_CARNIVORE
                 and _distance_sq(agent.pos, plante.pos) <= (DISTANCE_RECOLTE + 2.0) ** 2
             ]
             if len(candidats) < 2:
