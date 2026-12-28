@@ -15,6 +15,7 @@ from src.constantes import (
     HOME_RADIUS,
     NB_PLANTES,
     WORLD_SIZE,
+    SEUIL_REACTIVATION_PLANTE,
 )
 
 
@@ -36,6 +37,8 @@ class Plante:
         self.zone_id = int(zone_id)
         self.energie_max = float(ENERGIE_MAX_PLANTE)
         self.energie = float(np.clip(energie, ENERGIE_MIN_PLANTE, self.energie_max))
+        # Hystérésis : une plante épuisée reste protégée jusqu'au seuil de reprise.
+        self.recoltable = self.energie >= SEUIL_REACTIVATION_PLANTE
         self.taux_croissance = max(0.0, float(taux_croissance))
         self.taille = float(taille) if taille is not None else 0.0
         self.couleur = tuple(int(np.clip(c, 0, 255)) for c in couleur)
@@ -45,6 +48,12 @@ class Plante:
         """La taille visuelle suit le stock d'énergie, sans jamais disparaître."""
         ratio = float(np.clip(self.energie / self.energie_max, 0.0, 1.0))
         self.taille = 1.0 + 3.0 * math.sqrt(ratio)
+
+    def actualiser_disponibilite(self):
+        """Réactive la récolte uniquement lorsque la réserve atteint le seuil."""
+        if not self.recoltable and self.energie >= SEUIL_REACTIVATION_PLANTE:
+            self.recoltable = True
+        return self.recoltable
 
     def mettre_a_jour(self, zone, luminosite: float):
         """Croissance diurne modulée par fertilité et humidité de la zone."""
@@ -58,13 +67,18 @@ class Plante:
         energie_avant = self.energie
         self.energie = min(self.energie_max, self.energie + croissance)
         self.mettre_a_jour_taille()
+        self.actualiser_disponibilite()
         return self.energie - energie_avant
 
     def recolter(self, quantite: float | None = None) -> float:
         """Récolte une quantité limitée ou tout le stock disponible."""
+        if not self.actualiser_disponibilite():
+            return 0.0
         disponible = max(0.0, self.energie - ENERGIE_MIN_PLANTE)
         recolte = disponible if quantite is None else min(disponible, max(0.0, float(quantite)))
         self.energie -= recolte
+        if self.energie < SEUIL_REACTIVATION_PLANTE:
+            self.recoltable = False
         self.mettre_a_jour_taille()
         return recolte
 
