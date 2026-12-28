@@ -169,6 +169,7 @@ def run_pygame():
     paused = False
     speed = 1.0
     map_zoom = 1.0
+    map_pan = {"x": 0.0, "y": 0.0}  # Défilement de la carte zoomée, en pixels.
     accumulator = 0
     selected_id = None
     context_menu = None
@@ -238,17 +239,25 @@ def run_pygame():
 
     def world_to_screen(pos, rect):
         scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
-        ox = rect.centerx - WORLD_SIZE * scale / 2
-        oy = rect.centery - WORLD_SIZE * scale / 2
+        ox = rect.centerx - WORLD_SIZE * scale / 2 + map_pan["x"]
+        oy = rect.centery - WORLD_SIZE * scale / 2 + map_pan["y"]
         return int(ox + float(pos[0]) * scale), int(oy + (WORLD_SIZE - float(pos[1])) * scale)
 
     def screen_to_world(point, rect):
         scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
-        ox = rect.centerx - WORLD_SIZE * scale / 2
-        oy = rect.centery - WORLD_SIZE * scale / 2
+        ox = rect.centerx - WORLD_SIZE * scale / 2 + map_pan["x"]
+        oy = rect.centery - WORLD_SIZE * scale / 2 + map_pan["y"]
         x = (point[0] - ox) / scale
         y = WORLD_SIZE - (point[1] - oy) / scale
         return (max(0.0, min(WORLD_SIZE, x)), max(0.0, min(WORLD_SIZE, y)))
+
+    def _limiter_pan(rect):
+        """Bornage du défilement : la carte zoomée reste dans la fenêtre."""
+        scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
+        limite_x = max(0.0, (WORLD_SIZE * scale - rect.width) / 2)
+        limite_y = max(0.0, (WORLD_SIZE * scale - rect.height) / 2)
+        map_pan["x"] = max(-limite_x, min(limite_x, map_pan["x"]))
+        map_pan["y"] = max(-limite_y, min(limite_y, map_pan["y"]))
 
     def demarrer_simulation():
         nonlocal monde, paused, selection, selected_id, status_message
@@ -1163,7 +1172,8 @@ def run_pygame():
             (ob.id, float(ob.pos[0]), float(ob.pos[1]), float(ob.rayon), ob.type)
             for ob in monde.obstacles
         )
-        cle_fond = (screen.get_size(), tuple(map_rect), map_zoom, signature_obstacles)
+        cle_fond = (screen.get_size(), tuple(map_rect), map_zoom,
+                    map_pan["x"], map_pan["y"], signature_obstacles)
         if fond_statique is None or cle_fond != fond_statique_key:
             fond_statique = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
             ancien_clip_fond = fond_statique.get_clip()
@@ -1617,6 +1627,20 @@ def run_pygame():
                     )
                 elif pygame.key.get_mods() & pygame.KMOD_CTRL:
                     map_zoom = max(1.0, min(8.0, map_zoom * (1.20 ** event.y)))
+                    if map_zoom <= 1.0:
+                        map_pan["x"] = 0.0
+                        map_pan["y"] = 0.0
+                    else:
+                        _limiter_pan(inner)
+                elif map_zoom > 1.0:
+                    # Carte zoomée : la roulette déplace la vue, Shift + roulette
+                    # la déplace horizontalement. Sinon elle fait défiler le panneau.
+                    if pygame.key.get_mods() & pygame.KMOD_SHIFT:
+                        map_pan["x"] -= int(event.y * 45) + int(event.x * 45)
+                    else:
+                        map_pan["y"] += int(event.y * 45)
+                        map_pan["x"] += int(event.x * 45)
+                    _limiter_pan(inner)
                 else:
                     defiler(-int(event.y * 45))
 
