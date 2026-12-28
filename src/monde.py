@@ -351,28 +351,30 @@ class MondeDynamique2D:
         self.predateurs = []
         self.objets = []
         self._generer_objets()
-        genome_fondateur = Genome.aleatoire()
         genes_physiques = ("vitesse_max", "perception_radius", "tolerance_temperature",
             "tolerance_humidite", "longevite", "metabolisme", "vision_jour", "vision_nuit",
             "chronotype", "duree_repos", "lieu_repos", "couleur_peau", "nb_sommets",
             "courbure", "taille", "force", "defense", "regime_alimentaire")
-        genome_fondateur.set("chronotype", 0.10)
-        genome_fondateur.set("regime_alimentaire", 0.10)
-        genome_fondateur.set("nb_sommets", 1.0)
-        genome_fondateur.set("courbure", 1.0)
         genes_sociaux = ("confiance", "curiosite", "calme", "sociabilite", "taux_apprentissage",
                          "memoire", "agressivite", "altruisme", "cohesion_tribu")
         agents_fondateurs = []
-        for i in range(self.parametres_initiaux["kiklos"]):
-            genes = genome_fondateur.genes.copy()
-            for gene in genes_physiques:
-                ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
-                genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
-            genes["chronotype"] = Genome._borne(0.10 + random.gauss(0.0, 0.015))
-            genes["nb_sommets"] = genes["courbure"] = 1.0
-            for gene in genes_sociaux:
-                genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
-            agents_fondateurs.append(Agent(i, genome=Genome(genes)))
+        par_tribu = self.parametres_initiaux["kiklos_par_tribu"]
+        for _tribu_index in range(self.parametres_initiaux["nb_tribus"]):
+            # Chaque tribu possède son propre génome fondateur : traits communs
+            # au sein du groupe, mais radicalement différents d'une tribu à l'autre.
+            genome_fondateur = Genome.aleatoire()
+            genome_fondateur.set("chronotype", random.random())
+            genome_fondateur.set("regime_alimentaire", random.uniform(0.0, 0.5))
+            genome_fondateur.set("nb_sommets", random.random())
+            genome_fondateur.set("courbure", random.random())
+            for _ in range(par_tribu):
+                genes = genome_fondateur.genes.copy()
+                for gene in genes_physiques:
+                    ecart = 0.012 if gene not in ("couleur_peau", "nb_sommets", "courbure") else 0.004
+                    genes[gene] = Genome._borne(genes[gene] + random.gauss(0.0, ecart))
+                for gene in genes_sociaux:
+                    genes[gene] = random.uniform(0.25, 0.95) if gene == "cohesion_tribu" else random.random()
+                agents_fondateurs.append(Agent(len(agents_fondateurs), genome=Genome(genes)))
         self.agents = agents_fondateurs
         self.grille_agents = GrilleSpatiale(24.0)
         self.grille_agents.reconstruire(self.agents)
@@ -389,32 +391,38 @@ class MondeDynamique2D:
         self.tribus = []
         nb_tribus = self.parametres_initiaux["nb_tribus"]
         par_tribu = self.parametres_initiaux["kiklos_par_tribu"]
-        couleurs_tribus = [
-            (218, 164, 75), (84, 140, 215), (95, 175, 105), (150, 90, 190),
-            (215, 95, 90), (110, 190, 190), (190, 150, 110), (145, 150, 160),
-        ]
-        centre_monde = np.array([WORLD_SIZE / 2.0, WORLD_SIZE / 2.0], dtype=np.float32)
         for tribu_id in range(nb_tribus):
-            if nb_tribus == 1:
-                home_tribu = centre_monde.copy()
-            else:
-                angle_home = 2.0 * math.pi * tribu_id / nb_tribus + random.uniform(-0.2, 0.2)
-                distance_home = WORLD_SIZE * 0.28
-                home_tribu = np.clip(
-                    centre_monde + np.array(
-                        [math.cos(angle_home), math.sin(angle_home)], dtype=np.float32
-                    ) * distance_home,
-                    60.0, WORLD_SIZE - 60.0,
-                )
+            # Emplacement aléatoire : chaque tribu s'installe où le hasard la met,
+            # en évitant les obstacles et les homes déjà placés.
+            home_tribu = None
+            for _ in range(200):
+                candidate = np.array([
+                    random.uniform(80.0, WORLD_SIZE - 80.0),
+                    random.uniform(80.0, WORLD_SIZE - 80.0),
+                ], dtype=np.float32)
+                if not self.position_libre(candidate, marge=20.0):
+                    continue
+                if any(_distance_sq(candidate, tribu_existante.home) < DISTANCE_MIN_HOMES_TRIBUS ** 2
+                       for tribu_existante in self.tribus):
+                    continue
+                home_tribu = candidate
+                break
+            if home_tribu is None:
+                home_tribu = np.array([
+                    random.uniform(80.0, WORLD_SIZE - 80.0),
+                    random.uniform(80.0, WORLD_SIZE - 80.0),
+                ], dtype=np.float32)
             membres = self.agents[tribu_id * par_tribu:(tribu_id + 1) * par_tribu]
             signatures = [agent.signature_sociale() for agent in membres]
             signature = tuple(np.mean(signatures, axis=0)) if signatures else (0.5, 0.5, 0.5)
             nom_tribu = (
                 self.parametres_initiaux["nom_tribu"] if tribu_id == 0 else Tribu.generer_nom(tribu_id)
             )
+            teinte = random.random()
+            couleur_tribu = tuple(int(canal * 255) for canal in colorsys.hsv_to_rgb(teinte, 0.62, 0.88))
             tribu = Tribu(
-                tribu_id, nom=nom_tribu, couleur=couleurs_tribus[tribu_id % len(couleurs_tribus)],
-                signature=signature, home=home_tribu, home_radius=max(HOME_RADIUS, 18.0),
+                tribu_id, nom=nom_tribu, couleur=couleur_tribu,
+                signature=signature, home=home_tribu, home_radius=random.uniform(14.0, 22.0),
             )
             tribu.capacite = self.parametres_initiaux["capacite_tribu"]
             for agent in membres:
