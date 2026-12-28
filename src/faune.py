@@ -102,7 +102,7 @@ class AnimalFaune:
         while not plantes_disponibles and rayon_recherche <= WORLD_SIZE * 2.0:
             plantes_disponibles = [
                 p for p in monde.grille_plantes.proches(self.pos, rayon_recherche)
-                if p.energie > ENERGIE_MIN_PLANTE + 1.0
+                if p.actualiser_disponibilite()
                 and _distance_sq(p.pos, self.pos) <= rayon_recherche ** 2
             ]
             rayon_recherche *= 2.0
