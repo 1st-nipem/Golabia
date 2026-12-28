@@ -144,7 +144,8 @@ class Agent:
         self.trajet_planifie = []
         self.decouverte = None
         self.tours_repos = 0
-        self.energie_recuperee_repos = 0.0
+        # Le plafond de récupération de 50 % est cumulatif sur la vie :
+        # sortir puis rentrer à nouveau ne doit pas recréer une réserve d'énergie.
         self.mode = "REPOS"
 
 
@@ -365,7 +366,7 @@ class MondeDynamique2D:
             # au sein du groupe, mais radicalement différents d'une tribu à l'autre.
             genome_fondateur = Genome.aleatoire()
             genome_fondateur.set("chronotype", random.random())
-            genome_fondateur.set("regime_alimentaire", random.uniform(0.0, 0.5))
+            genome_fondateur.set("regime_alimentaire", random.choice((0.10, 0.50, 0.90)))
             genome_fondateur.set("nb_sommets", random.random())
             genome_fondateur.set("courbure", random.random())
             for _ in range(par_tribu):
@@ -510,15 +511,10 @@ class MondeDynamique2D:
             parent.energie = max(0.0, parent.energie - cout_parent)
             parent.cooldown_reproduction = DELAI_REPRODUCTION
         generation = max(parent.generation for parent in parents) + 1
-        angle = random.uniform(0.0, 2.0 * math.pi)
-        distance = random.uniform(1.5, 4.0)
-        centre = np.mean([parent.pos for parent in parents], axis=0)
-        position = np.clip(
-            centre + np.array([math.cos(angle), math.sin(angle)], dtype=np.float32) * distance,
-            4.0, WORLD_SIZE - 4.0,
-        )
-        if not self.position_libre(position):
-            position = parent_a.home_pos.copy()
+        # Toute naissance a lieu au centre du Home transmis par le parent.
+        # Un décalage aléatoire pouvait placer l'enfant hors du disque, sans
+        # trajet de retour ni capacité à rejoindre le bon foyer.
+        position = parent_a.home_pos.copy()
         enfant = Agent(
             self.prochain_agent_id,
             genome=genome,
@@ -1105,7 +1101,13 @@ class MondeDynamique2D:
         for parent in (parent_a, parent_b):
             parent.energie = max(0.0, parent.energie - COUT_REPRODUCTION_PARENT)
             parent.cooldown_reproduction = DELAI_REPRODUCTION
-        position = (parent_a.pos + parent_b.pos) / 2.0
+        parent_social = max(
+            (parent_a, parent_b),
+            key=lambda parent: parent.genome.get("cohesion_tribu"),
+        )
+        tribu = self._tribu_par_id(parent_social.tribu_id)
+        # L'enfant rejoint directement le Home de la tribu qu'il hérite.
+        position = tribu.home.copy() if tribu is not None else parent_social.home_pos.copy()
         enfant = Agent(
             self.prochain_agent_id,
             genome=genome,
@@ -1118,11 +1120,6 @@ class MondeDynamique2D:
         self.registre_agents[enfant.id] = enfant
         for parent_id in enfant.parents:
             self.enfants_par_parent.setdefault(parent_id, set()).add(enfant.id)
-        parent_social = max(
-            (parent_a, parent_b),
-            key=lambda parent: parent.genome.get("cohesion_tribu"),
-        )
-        tribu = self._tribu_par_id(parent_social.tribu_id)
         if tribu is not None:
             tribu.accueillir(enfant)
         self._metissages_tour.add(paire)
@@ -1706,8 +1703,11 @@ class MondeDynamique2D:
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
             cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
             cout *= 0.85 + ag.genome.get("metabolisme") * 0.3
+            # La fertilité du sol favorise la croissance des plantes, pas
+            # l'apparition d'énergie chez les Kiklos. L'énergie doit venir
+            # d'une ressource consommée (plante ou prédation).
             ag.energie = float(np.clip(
-                ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
+                ag.energie - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))
             # Les Kiklos très carnivores subissent aussi les effets d'une famine prolongée.
             if ag.genome.get("regime_alimentaire") >= 0.75 and ag.energie < 15.0:
