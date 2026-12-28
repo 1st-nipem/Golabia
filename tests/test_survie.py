@@ -112,3 +112,42 @@ def test_carnivore_cannot_block_vegetarians_from_competing_for_a_plant():
     assert carnivore.energie == carnivore_energy_before
     assert world.recolter_plante(vegetarian_b, plant) > 0.0
     assert vegetarian_b.energie > 40.0
+
+
+
+def test_plant_hysteresis_blocks_harvest_until_energy_reaches_50():
+    plant = Plante("PLANTE_HYSTERESIS", [100.0, 100.0], zone_id=0, energie=100.0)
+
+    assert plant.recolter() == 90.0
+    assert plant.energie == 10.0
+    assert plant.recoltable is False
+    assert plant.recolter() == 0.0
+
+    class ZoneTest:
+        fertilite = 1.0
+        humidite = 1.0
+
+    # La plante reste protégée tant que sa repousse n'a pas atteint 50.
+    for _ in range(10):
+        plant.mettre_a_jour(ZoneTest(), luminosite=1.0)
+        assert plant.recolter() == 0.0
+
+    while plant.energie < 50.0:
+        plant.mettre_a_jour(ZoneTest(), luminosite=1.0)
+
+    assert plant.recoltable is True
+    assert plant.recolter() == 40.0
+    assert plant.energie == 10.0
+    assert plant.recoltable is False
+
+
+def test_plant_hysteresis_keeps_harvest_available_above_50():
+    plant = Plante("PLANTE_SEUIL", [100.0, 100.0], zone_id=0, energie=60.0)
+
+    assert plant.recolter(5.0) == 5.0
+    assert plant.energie == 55.0
+    assert plant.recoltable is True
+    assert plant.recolter(10.0) == 10.0
+    assert plant.energie == 45.0
+    assert plant.recoltable is False
+    assert plant.recolter() == 0.0
