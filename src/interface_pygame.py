@@ -710,51 +710,6 @@ def run_pygame():
             py += 8
             pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
             py += 10
-            draw_text(cst, "PARAMÈTRES INITIAUX (APPLIQUER = RESET)", px, py, MUTED, tiny)
-            py += 22
-            reglages = (
-                ("kiklos_par_tribu", "Kiklos par tribu", 1, 40),
-                ("nb_tribus", "Tribus initiales", 1, 8),
-                ("taille_monde", "Taille du monde", 200, 2000),
-                ("plantes", "Plantes", 0, 100),
-                ("obstacles", "Obstacles", 0, 80),
-                ("herbivores", "Herbivores", 0, 80),
-                ("predateurs", "Prédateurs", 0, 40),
-                ("capacite_tribu", "Capacité tribu", 1, 30),
-            )
-            for cle, libelle, minimum, maximum in reglages:
-                draw_text(cst, libelle, px + 2, py + 4, TEXT, tiny)
-                valeur = int(parametres_edites[cle])
-                moins = pygame.Rect(width - 104, py, 22, 20)
-                plus = pygame.Rect(width - 30, py, 22, 20)
-                pygame.draw.rect(cst, (54, 66, 83), moins, border_radius=3)
-                pygame.draw.rect(cst, (54, 66, 83), plus, border_radius=3)
-                draw_text(cst, "−", moins.x + 7, moins.y + 1, TEXT, tiny)
-                draw_text(cst, "+", plus.x + 7, plus.y + 1, TEXT, tiny)
-                valeur_img = cached_render(tiny, str(valeur), True, TEXT)
-                cst.blit(valeur_img, (width - 67 - valeur_img.get_width() // 2, py + 3))
-                parametres_hitboxes[cle] = (moins.copy(), plus.copy(), minimum, maximum)
-                py += 24
-            nom_label = (
-                "Nom de la tribu (cliquez puis tapez)"
-                if not nom_tribu_en_edition else "Nom (Entrée pour valider)"
-            )
-            draw_text(cst, nom_label, px + 2, py, MUTED, tiny)
-            nom_rect = pygame.Rect(px, py + 13, width - 42, 20)
-            pygame.draw.rect(cst, (39, 47, 60), nom_rect, border_radius=3)
-            nom_couleur = TEXT if nom_tribu_en_edition else MUTED
-            draw_text(cst, parametres_edites["nom_tribu"], nom_rect.x + 6, nom_rect.y + 2, nom_couleur, tiny)
-            parametres_apply_hitbox["nom_local"] = nom_rect.copy()
-            py += 38
-            appliquer = pygame.Rect(px, py, width - 42, 26)
-            pygame.draw.rect(cst, BLUE, appliquer, border_radius=4)
-            texte_appliquer = cached_render(tiny, "APPLIQUER ET RECOMMENCER", True, TEXT)
-            cst.blit(texte_appliquer, (appliquer.centerx - texte_appliquer.get_width() // 2,
-                                       appliquer.centery - texte_appliquer.get_height() // 2))
-            parametres_apply_hitbox["local"] = appliquer.copy()
-            py += 36
-            pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
-            py += 10
             draw_text(cst, "KIKLOS PAR TRIBU", px, py, MUTED, small)
             py += 22
             registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
