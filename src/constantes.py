@@ -70,10 +70,10 @@ FRACTION_JOUR = 2.0 / 3.0       # journée ≈ 2/3 du cycle, nuit ≈ 1/3
 AUBE_CREPUSCULE = 0.10          # fraction du cycle pour chaque transition douce
 ENERGIE_INITIALE = 100.0
 ENERGIE_MAX = 150.0
-COUT_DEPLACEMENT_PAR_PAS = 0.30
+COUT_DEPLACEMENT_PAR_PAS = 0.12
 COUT_CLIMAT_EXTRA = 0.9         # coût supplémentaire si climat extrême
 SEUIL_CLIMAT_EXTREME = 0.30     # écart à 0.5 considéré comme extrême
-GAIN_FERTILITE_PAR_PAS = 0.05   # gain passif proportionnel à la fertilité de la zone
+GAIN_FERTILITE_PAR_PAS = 0.08   # gain passif proportionnel à la fertilité de la zone
 
 # --- Phase 3 : flore régénérative ---
 NB_PLANTES = 100
@@ -87,7 +87,7 @@ NB_OBSTACLES_PAR_ZONE = 2  # Valeur historique du générateur par zone
 NB_OBSTACLES_INITIAUX = 3
 OBSTACLE_TYPES = ["rocher", "eau"]
 OBSTACLE_RAYON_MIN = 4.0
-OBSTACLE_RAYON_MAX = 9.0
+OBSTACLE_RAYON_MAX = 20.0
 
 
 # --- Phase 4 : énergie, santé, repos et survie ---
@@ -95,7 +95,7 @@ SANTE_INITIALE = 100.0
 SANTE_MAX = 100.0
 DUREE_REPOS_BASE = 20
 RECUPERATION_ENERGIE_REPOS = 0.20
-COUT_FAIM_PAR_TOUR = 0.06
+COUT_FAIM_PAR_TOUR = 0.03
 RECUPERATION_SANTE_REPOS = 0.05
 ENERGIE_MAX_RECUPERATION_PAR_REPOS = ENERGIE_MAX * 0.50
 DEGATS_CLIMAT_PAR_PAS = 0.10

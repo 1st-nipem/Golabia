@@ -70,6 +70,7 @@ class Tribu:
         # Statistiques de mortalité propres à la tribu.
         self.morts_famine = 0
         self.morts_naturels = 0
+        self.morts_sante = 0
 
     @staticmethod
     def generer_nom(tribu_id=None):
