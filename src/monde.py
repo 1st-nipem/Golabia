@@ -121,7 +121,7 @@ class Agent:
         return 0.15 <= lumiere <= 0.75
 
     def recuperer(self):
-        """Récupération lente, limitée à 50 % de l'énergie max par séjour au repos."""
+        """Récupération lente, limitée à 50 % de l'énergie max sur toute la vie."""
         energie_avant = self.energie
         sante_avant = self.sante
         disponible = max(0.0, ENERGIE_MAX_RECUPERATION_PAR_REPOS - self.energie_recuperee_repos)
