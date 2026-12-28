@@ -928,6 +928,7 @@ class MondeDynamique2D:
         if gain_effectif < gain:
             plante.energie = min(plante.energie_max, plante.energie + (gain - gain_effectif))
             plante.mettre_a_jour_taille()
+            plante.actualiser_disponibilite()
         self.logs.append(
             f"[T{self.tour}] Kiklos {agent.id + 1} récolte {gain_effectif:.1f} énergie ({plante.id})"
         )
