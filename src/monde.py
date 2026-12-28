@@ -629,7 +629,8 @@ class MondeDynamique2D:
         while rayon <= WORLD_SIZE * 2.0:
             candidates = [
                 plante for plante in self.grille_plantes.proches(pos, rayon)
-                if _distance_sq(plante.pos, pos) <= rayon ** 2
+                if plante.actualiser_disponibilite()
+                and _distance_sq(plante.pos, pos) <= rayon ** 2
             ]
             if candidates:
                 return candidates
@@ -1138,7 +1139,7 @@ class MondeDynamique2D:
             # Seuls les Kiklos capables de consommer des plantes participent
             # à la compétition. Un carnivore ne doit jamais réserver une plante
             # puis empêcher un végétarien de la récolter.
-            if plante.energie <= ENERGIE_MIN_PLANTE:
+            if not plante.actualiser_disponibilite():
                 continue
             candidats = [
                 agent for agent in self.grille_agents.proches(plante.pos, DISTANCE_RECOLTE + 2.0)
