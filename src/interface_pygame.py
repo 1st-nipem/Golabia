@@ -18,7 +18,7 @@ from src.monde import (
     WORLD_SIZE,
 )
 from src.constantes import RAYON_TERRITOIRE_TRIBU, ZONE_NOMS
-from src.genetique import GENES_DEFAUT
+from src.genetique import GENES_DEFAUT, encoder_choix_gene
 
 WINDOW_WIDTH = 1260
 WINDOW_HEIGHT = 850
@@ -1431,10 +1431,8 @@ def run_pygame():
                                     if not key.startswith("gene_"):
                                         continue
                                     gene = key[5:]
-                                    if gene == "chronotype":
-                                        value = {"diurne": 0.10, "crépusculaire": 0.50, "nocturne": 0.90}[value]
-                                    elif gene == "regime_alimentaire":
-                                        value = {"herbivore": 0.05, "omnivore": 0.50, "carnivore": 0.95}[value]
+                                    if isinstance(value, str):
+                                        value = encoder_choix_gene(gene, value)
                                     genes[gene] = value
                                 palette_tribus = {
                                     "ambre": (218, 164, 75), "bleu": (70, 130, 210),
