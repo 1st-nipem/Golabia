@@ -238,7 +238,9 @@ def run_pygame():
         scroll_panneau[vue_panneau] = max(0, min(scroll_panneau.get(vue_panneau, 0) + delta, max_scroll))
 
     def map_rect_for(width, height):
-        return pygame.Rect(20, 20, width - PANEL_WIDTH - INFO_PANEL_WIDTH - 70, height - BOTTOM_HEIGHT - 40)
+        # La zone cartographique reste carrée, quelle que soit la taille de la fenêtre.
+        cote = max(120, min(width - PANEL_WIDTH - INFO_PANEL_WIDTH - 70, height - BOTTOM_HEIGHT - 40))
+        return pygame.Rect(20, 20, cote, cote)
 
     def world_to_screen(pos, rect):
         scale = min(rect.width, rect.height) / WORLD_SIZE * map_zoom
@@ -279,6 +281,8 @@ def run_pygame():
             "nom_tribu": ecran_demarrage["nom_tribu"],
         }
         monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE, parametres=parametres)
+        tribus_repliees.clear()
+        tribus_repliees.update(tribu.id for tribu in monde.tribus)
         parametres_edites.clear()
         parametres_edites.update(monde.parametres_initiaux)
         historique_observatoire.clear()
@@ -1604,15 +1608,14 @@ def run_pygame():
                         status_message = "Simulation en pause" if paused else "Simulation en cours"
                     elif rects["reset"].collidepoint(event.pos):
                         if paused:
-                            monde = MondeDynamique2D(mode_couleurs=MODE_COULEURS_MONDE, parametres=dict(parametres_edites))
-                            historique_observatoire = [_snapshot_observatoire(monde)]
-                            accumulator = 0
-                            selected_id = None
+                            monde = None
                             selection = None
-                            tribus_repliees.clear()
-                            scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
+                            selected_id = None
+                            accumulator = 0
                             context_menu = None
-                            status_message = "Simulation réinitialisée — tour 0 (en pause)"
+                            creation_dialog = None
+                            scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
+                            tribus_repliees.clear()
                     elif rects["slower"].collidepoint(event.pos):
                         speed = max(0.25, speed / 2)
                     elif rects["faster"].collidepoint(event.pos):
