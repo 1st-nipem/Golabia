@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from src.genetique import Genome, crossover, muter, forme_sensorielle
+from src.genetique import Genome, crossover, encoder_choix_gene, muter, forme_sensorielle
 
 
 def test_genome_contains_normalized_genes_and_rejects_unknown_ones():
@@ -57,3 +57,18 @@ def test_diet_gene_is_normalized_and_defaults_to_herbivore():
     assert genome.get("regime_alimentaire") == 0.0
     genome.set("regime_alimentaire", 1.4)
     assert genome.get("regime_alimentaire") == 1.0
+
+
+@pytest.mark.parametrize(
+    ("choix", "attendu"),
+    [("diurne", "diurne"), ("nocturne", "nocturne"), ("crépusculaire", "crepusculaire")],
+)
+def test_chronotype_choices_match_genome_interpretation(choix, attendu):
+    valeur = encoder_choix_gene("chronotype", choix)
+    assert Genome({"chronotype": valeur}).chronotype == attendu
+
+
+def test_diet_choices_keep_their_intended_ranges():
+    assert encoder_choix_gene("regime_alimentaire", "herbivore") < 0.25
+    assert 0.25 < encoder_choix_gene("regime_alimentaire", "omnivore") < 0.92
+    assert encoder_choix_gene("regime_alimentaire", "carnivore") >= 0.92
