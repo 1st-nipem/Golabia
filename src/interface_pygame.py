@@ -187,6 +187,11 @@ def run_pygame():
     tribu_hitboxes = []
     kiklos_hitboxes = []
     genealogie_hitboxes = []
+    infos_sections_repliees = set()
+    infos_hitboxes = {}
+    infos_scroll_buttons = {}
+    infos_scroll = 0
+    infos_content_height = 0
     scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
@@ -1050,55 +1055,81 @@ def run_pygame():
         return py
 
     def draw_info_panel(surface, x, y, width, height):
-        """Panneau indépendant à droite : fiche de l'élément sélectionné."""
+        """Panneau INFOS avec sections repliables et commandes de défilement."""
+        nonlocal infos_scroll
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
         px = x + 16
         draw_text(surface, "INFOS", px, y + 18, TEXT, title_font)
         pygame.draw.line(surface, (65, 74, 88), (px, y + 52), (x + width - 16, y + 52), 1)
 
         rows = infos_du_element_selectionne()
-        py = y + 66
+        zone = pygame.Rect(x + 8, y + 60, width - 24, max(0, height - 68))
+        old_clip = surface.get_clip()
+        surface.set_clip(zone)
+        py = y + 66 - infos_scroll
+        infos_hitboxes.clear()
         if selection and selection[0] == "kiklos":
-            py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
-            py += 6
+            header = pygame.Rect(px, py, width - 38, 22)
+            infos_hitboxes["genealogie"] = header
+            draw_text(surface, ("▸ " if "genealogie" in infos_sections_repliees else "▾ ") + "GÉNÉALOGIE",
+                      px, py + 2, MUTED, tiny)
+            py += 25
+            if "genealogie" not in infos_sections_repliees:
+                py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
+                py += 6
             pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
             py += 10
+
         if not rows:
             draw_text(surface, "Aucun élément sélectionné.", px, py, MUTED, small)
             py += 26
             draw_text(surface, "Cliquez sur un Kiklos dans MONDE", px, py, MUTED, tiny)
             py += 17
             draw_text(surface, "ou directement sur un élément de la carte.", px, py, MUTED, tiny)
-            return
+        else:
+            label_width = 112
+            dans_genome = False
+            for label, value in rows:
+                if label == "CARACTÉRISTIQUES (GÉNOME)":
+                    dans_genome = True
+                    header = pygame.Rect(px, py, width - 38, 22)
+                    infos_hitboxes["genome"] = header
+                    pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
+                    py += 7
+                    draw_text(surface, ("▸ " if "genome" in infos_sections_repliees else "▾ ") + label,
+                              px, py, MUTED, tiny)
+                    py += 19
+                    continue
+                if dans_genome and "genome" in infos_sections_repliees:
+                    continue
+                if not label and not value:
+                    py += 5
+                    continue
+                if label:
+                    draw_text(surface, label, px, py, MUTED, tiny)
+                value_text = str(value)
+                max_width = max(40, width - label_width - 26)
+                value_img = cached_render(tiny, value_text, True, TEXT)
+                if value_img.get_width() > max_width:
+                    while value_text and tiny.size(value_text + "…")[0] > max_width:
+                        value_text = value_text[:-1]
+                    value_img = cached_render(tiny, value_text + ("…" if value_text != str(value) else ""), True, TEXT)
+                surface.blit(value_img, (px + label_width, py))
+                py += 17
 
-        clip = pygame.Rect(x + 8, y + 60, width - 16, max(0, height - 68))
-        old_clip = surface.get_clip()
-        surface.set_clip(clip)
-        label_width = 112
-        for label, value in rows:
-            if label == "CARACTÉRISTIQUES (GÉNOME)":
-                py += 4
-                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
-                py += 7
-                draw_text(surface, label, px, py, MUTED, tiny)
-                py += 19
-                continue
-            if not label and not value:
-                py += 5
-                continue
-            if label:
-                draw_text(surface, label, px, py, MUTED, tiny)
-            value_text = str(value)
-            max_width = max(40, width - label_width - 26)
-            value_img = cached_render(tiny, value_text, True, TEXT)
-            if value_img.get_width() > max_width:
-                while value_text and tiny.size(value_text + "…")[0] > max_width:
-                    value_text = value_text[:-1]
-                value_img = cached_render(tiny, value_text + ("…" if value_text != str(value) else ""), True, TEXT)
-            surface.blit(value_img, (px + label_width, py))
-            py += 17
+        infos_content_height = max(0, py - (y + 66) + infos_scroll)
         surface.set_clip(old_clip)
-
+        # Contrôles dédiés au panneau INFOS (indépendants de l'onglet Golabia).
+        up = pygame.Rect(x + width - 29, y + 18, 14, 14)
+        down = pygame.Rect(x + width - 29, y + height - 25, 14, 14)
+        infos_scroll_buttons["up"] = up
+        infos_scroll_buttons["down"] = down
+        pygame.draw.rect(surface, (65, 78, 96), up, border_radius=3)
+        pygame.draw.rect(surface, (65, 78, 96), down, border_radius=3)
+        surface.blit(cached_render(tiny, "▲", True, TEXT), (up.x + 1, up.y))
+        surface.blit(cached_render(tiny, "▼", True, TEXT), (down.x + 1, down.y))
+        max_scroll = max(0, infos_content_height - zone.height)
+        infos_scroll = max(0, min(infos_scroll, max_scroll))
     def dessiner_scrollbar(surface, x_panel, width_panel, content_top, ch, max_scroll):
         """Barre de scroll up/down avec pouce draggable."""
         if ch <= 10:
