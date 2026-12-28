@@ -1061,10 +1061,10 @@ def run_pygame():
         """Retrouve les événements du Kiklos dans le journal global conservé."""
         numero = int(agent_id) + 1
         motifs = (
-            re.compile(rf"\\bKiklos\\s+K?{numero}\\b", re.IGNORECASE),
-            re.compile(rf"\\bK{numero}\\b"),
-            re.compile(rf"\\bAg\\.{numero}\\b"),
-            re.compile(rf"\\bAgent\\s+{numero}\\b", re.IGNORECASE),
+            re.compile(rf"\bKiklos\s+K?{numero}\b", re.IGNORECASE),
+            re.compile(rf"\bK{numero}\b"),
+            re.compile(rf"\bAg\.{numero}\b"),
+            re.compile(rf"\bAgent\s+{numero}\b", re.IGNORECASE),
         )
         resultats = []
         for entree in monde.logs:
@@ -1073,11 +1073,11 @@ def run_pygame():
             # Les événements de naissance mentionnent les parents sans toujours
             # répéter leur identifiant sous la forme K<n>.
             if not implique:
-                correspondance = re.search(r"parents\\s+([\\d\\s+×]+)", message, re.IGNORECASE)
+                correspondance = re.search(r"parents\s+([\d\s+×]+)", message, re.IGNORECASE)
                 if correspondance:
-                    implique = numero in [int(v) for v in re.findall(r"\\d+", correspondance.group(1))]
+                    implique = numero in [int(v) for v in re.findall(r"\d+", correspondance.group(1))]
             # Ancien format du log de rumeur : Ag.<id> utilisait un id à base zéro.
-            if not implique and re.search(rf"\\bAg\\.{int(agent_id)}\\)", message):
+            if not implique and re.search(rf"\bAg\.{int(agent_id)}\)", message):
                 implique = True
             if implique:
                 resultats.append(message)
