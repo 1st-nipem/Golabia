@@ -150,6 +150,7 @@ def run_pygame():
         "nb_tribus": 1,
         "kiklos_par_tribu": 6,
         "plantes": 100,
+        "herbivores": 0,
         "obstacles": 3,
         "capacite_tribu": 6,
         "nom_tribu": "Kavelo",
