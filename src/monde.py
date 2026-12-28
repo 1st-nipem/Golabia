@@ -1258,7 +1258,10 @@ class MondeDynamique2D:
                 continue
             cibles = []
             for cible in self.grille_agents.proches(attaquant.pos, 5.0):
-                if cible is attaquant or not cible.est_vivant():
+                # La cohésion de tribu est une règle absolue : aucun Kiklos
+                # ne peut attaquer un membre de son propre groupe.
+                if (cible is attaquant or not cible.est_vivant()
+                        or cible.tribu_id == attaquant.tribu_id):
                     continue
                 if _distance_sq(cible.pos, attaquant.pos) <= 25.0:
                     cibles.append((cible, "kiklos"))
@@ -1329,18 +1332,12 @@ class MondeDynamique2D:
             cibles = [
                 cible for cible in self.grille_agents.proches(chasseur.pos, 5.0)
                 if cible is not chasseur and cible.est_vivant()
+                and cible.tribu_id != chasseur.tribu_id
                 and _distance_sq(cible.pos, chasseur.pos) <= 25.0
             ]
             if not cibles:
                 continue
-            cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
-            intra_tribu = cible.tribu_id == chasseur.tribu_id
-            if intra_tribu:
-                frein = 0.28 * (
-                    chasseur.genome.get("cohesion_tribu") + chasseur.genome.get("altruisme")
-                )
-                if chasseur.genome.get("agressivite") < 0.88 + frein:
-                    continue
+            # La prédation de Kiklos est réservée aux individus d'autres tribus.
 
             defense = (
                 cible.genome.get("defense")
