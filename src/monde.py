@@ -1338,6 +1338,7 @@ class MondeDynamique2D:
             if not cibles:
                 continue
             # La prédation de Kiklos est réservée aux individus d'autres tribus.
+            cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
 
             defense = (
                 cible.genome.get("defense")
