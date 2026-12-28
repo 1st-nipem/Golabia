@@ -1150,6 +1150,7 @@ class MondeDynamique2D:
                 agent for agent in self.grille_agents.proches(plante.pos, DISTANCE_RECOLTE + 2.0)
                 if agent.est_vivant()
                 and agent.genome.get("regime_alimentaire") < SEUIL_REGIME_CARNIVORE
+                and ENERGIE_MAX - agent.energie >= RECOLTE_MIN_KIKLOS
                 and _distance_sq(agent.pos, plante.pos) <= (DISTANCE_RECOLTE + 2.0) ** 2
             ]
             if len(candidats) < 2:
