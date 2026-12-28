@@ -73,7 +73,7 @@ ENERGIE_MAX = 150.0
 COUT_DEPLACEMENT_PAR_PAS = 0.12
 COUT_CLIMAT_EXTRA = 0.9         # coût supplémentaire si climat extrême
 SEUIL_CLIMAT_EXTREME = 0.30     # écart à 0.5 considéré comme extrême
-GAIN_FERTILITE_PAR_PAS = 0.08   # gain passif proportionnel à la fertilité de la zone
+GAIN_FERTILITE_PAR_PAS = 0.08   # conservé pour compatibilité ; non versé directement aux Kiklos
 
 # --- Phase 3 : flore régénérative ---
 NB_PLANTES = 100
