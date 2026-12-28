@@ -4,6 +4,7 @@ import numpy as np
 
 from src.constantes import HOME_POS
 from src.monde import Agent, MondeDynamique2D
+from src.nourriture import Plante
 
 
 def test_agent_starts_with_energy_health_and_fixed_longevity():
@@ -84,3 +85,30 @@ def test_predator_wakes_resting_agent_and_reduces_calm():
     world.step()
     assert agent.mode == "EXPLORE"
     assert agent.emotions.calme < calm_before
+
+
+
+def test_carnivore_cannot_block_vegetarians_from_competing_for_a_plant():
+    world = MondeDynamique2D()
+    vegetarian_a, vegetarian_b, carnivore = world.agents[:3]
+    plant_pos = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_TEST", plant_pos, zone_id=world.zone_at(plant_pos).id)
+    world.plantes = [plant]
+    vegetarian_a.pos = plant_pos.copy()
+    vegetarian_b.pos = plant_pos.copy()
+    carnivore.pos = plant_pos.copy()
+    vegetarian_a.genome.genes["regime_alimentaire"] = 0.10
+    vegetarian_b.genome.genes["regime_alimentaire"] = 0.50
+    carnivore.genome.genes["regime_alimentaire"] = 0.90
+    vegetarian_a.energie = 60.0
+    vegetarian_b.energie = 40.0
+    carnivore.energie = 10.0
+    carnivore_energy_before = carnivore.energie
+    world.agents = [vegetarian_a, vegetarian_b, carnivore]
+
+    world._resoudre_competitions_ressources()
+
+    assert world._priorite_recolte[plant.id] == vegetarian_b.id
+    assert carnivore.energie == carnivore_energy_before
+    assert world.recolter_plante(vegetarian_b, plant) > 0.0
+    assert vegetarian_b.energie > 40.0
