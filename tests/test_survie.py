@@ -152,3 +152,26 @@ def test_plant_hysteresis_keeps_harvest_available_above_50():
     assert plant.energie == 45.0
     assert plant.recoltable is False
     assert plant.recolter() == 0.0
+
+
+
+def test_unavailable_plants_are_not_targets_for_kiklos():
+    world = MondeDynamique2D()
+    position = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_INDISPONIBLE", position, zone_id=world.zone_at(position).id)
+    plant.recolter()
+    world.plantes = [plant]
+    world.grille_plantes.reconstruire(world.plantes)
+
+    assert plant.energie == 10.0
+    assert plant.recoltable is False
+    assert world.plantes_les_plus_proches(position) == []
+
+    # La plante redevient une cible seulement après avoir retrouvé 50 énergie.
+    class ZoneTest:
+        fertilite = 1.0
+        humidite = 1.0
+
+    while plant.energie < 50.0:
+        plant.mettre_a_jour(ZoneTest(), luminosite=1.0)
+    assert world.plantes_les_plus_proches(position) == [plant]
