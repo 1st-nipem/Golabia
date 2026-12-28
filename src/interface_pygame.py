@@ -740,10 +740,12 @@ def run_pygame():
                     morts_famine_tribu = getattr(tribu, "morts_famine", 0)
                     morts_naturels_tribu = getattr(tribu, "morts_naturels", 0)
                     morts_sante_tribu = getattr(tribu, "morts_sante", 0)
-                    total_morts = morts_naturels_tribu + morts_famine_tribu + morts_sante_tribu
-                    compte = (f"{len(vivants)} vivants / {len(membres)} · morts {total_morts}"
-                              f" (naturels {morts_naturels_tribu}, faim {morts_famine_tribu},"
-                              f" santé {morts_sante_tribu})")
+                    total_morts = max(0, len(membres) - len(vivants))
+                    compte = (
+                        f"{len(vivants)} / {len(membres)} / {total_morts} "
+                        f"(nat:{morts_naturels_tribu}, faim:{morts_famine_tribu}, "
+                        f"santé:{morts_sante_tribu})"
+                    )
                     compte_img = cached_render(tiny, compte, True, MUTED)
                     cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
                 py += 27
