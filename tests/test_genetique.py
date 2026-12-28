@@ -5,6 +5,7 @@ import random
 import pytest
 
 from src.genetique import Genome, crossover, encoder_choix_gene, muter, forme_sensorielle
+from src.constantes import SEUIL_REGIME_CARNIVORE
 
 
 def test_genome_contains_normalized_genes_and_rejects_unknown_ones():
@@ -72,3 +73,10 @@ def test_diet_choices_keep_their_intended_ranges():
     assert encoder_choix_gene("regime_alimentaire", "herbivore") < 0.25
     assert 0.25 < encoder_choix_gene("regime_alimentaire", "omnivore") < 0.92
     assert encoder_choix_gene("regime_alimentaire", "carnivore") >= 0.92
+
+
+def test_starting_carnivore_value_is_above_plant_harvest_threshold():
+    # Le régime carnivore initial demandé (0.90) doit réellement empêcher
+    # la récolte de plantes, contrairement à l'ancien seuil de 0.92.
+    assert 0.90 >= SEUIL_REGIME_CARNIVORE
+    assert 0.50 < SEUIL_REGIME_CARNIVORE
