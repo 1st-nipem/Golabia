@@ -917,7 +917,7 @@ class MondeDynamique2D:
         gagnant = self._priorite_recolte.get(plante.id)
         if gagnant is not None and gagnant != agent.id:
             return 0.0
-        if agent.genome.get("regime_alimentaire") >= 0.92:
+        if agent.genome.get("regime_alimentaire") >= SEUIL_REGIME_CARNIVORE:
             return 0.0
         gain = plante.recolter()
         if gain <= 0.0:
