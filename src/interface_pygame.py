@@ -1056,7 +1056,7 @@ def run_pygame():
 
     def draw_info_panel(surface, x, y, width, height):
         """Panneau INFOS avec sections repliables et commandes de défilement."""
-        nonlocal infos_scroll
+        nonlocal infos_scroll, infos_content_height
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
         px = x + 16
         draw_text(surface, "INFOS", px, y + 18, TEXT, title_font)
@@ -1526,6 +1526,23 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
+                    section_infos = next(
+                        (cle for cle, rect in infos_hitboxes.items() if rect.collidepoint(event.pos)),
+                        None,
+                    )
+                    if section_infos:
+                        if section_infos in infos_sections_repliees:
+                            infos_sections_repliees.remove(section_infos)
+                        else:
+                            infos_sections_repliees.add(section_infos)
+                        infos_scroll = 0
+                        continue
+                    if infos_scroll_buttons.get("up") and infos_scroll_buttons["up"].collidepoint(event.pos):
+                        infos_scroll = max(0, infos_scroll - 90)
+                        continue
+                    if infos_scroll_buttons.get("down") and infos_scroll_buttons["down"].collidepoint(event.pos):
+                        infos_scroll = min(max(0, infos_content_height - (height - BOTTOM_HEIGHT - 68)), infos_scroll + 90)
+                        continue
                     noeud_genealogique = next(
                         (ident for rect, ident in genealogie_hitboxes if rect.collidepoint(event.pos)),
                         None,
