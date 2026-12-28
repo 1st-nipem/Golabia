@@ -334,6 +334,7 @@ class MondeDynamique2D:
         self._initialisation_en_cours = False
         self.morts_famine = 0
         self.morts_naturels = 0
+        self.morts_sante = 0
         self.zones = generer_zones(
             nb_zones=len(zones_demandees),
             taille=self.parametres_initiaux["taille_monde"],
@@ -530,7 +531,9 @@ class MondeDynamique2D:
         self.registre_agents[enfant.id] = enfant
         for parent_id in enfant.parents:
             self.enfants_par_parent.setdefault(parent_id, set()).add(enfant.id)
-        tribu_parent = max(parents, key=lambda parent: parent.genome.get("cohesion_tribu"))
+        # La mère (premier parent) transmet sa tribu, même en cas de métissage :
+        # l'enfant naît ainsi membre de la tribu maternelle.
+        tribu_parent = parents[0]
         tribu = self._tribu_par_id(tribu_parent.tribu_id, self.tribus[0])
         tribu.accueillir(enfant)
         noms_parents = " + ".join(str(parent.id + 1) for parent in parents)
@@ -564,18 +567,23 @@ class MondeDynamique2D:
         return len(getattr(tribu, "membres_historiques", ())) if tribu else 0
 
     def _constater_deces(self, agent, agents_morts):
-        """Classe la mort : de faim (énergie épuisée) ou naturelle (vieillesse, santé)."""
+        """Classe la mort : vieillesse, faim (énergie épuisée) ou blessures (santé = 0)."""
         tribu = self._tribu_par_id(agent.tribu_id)
-        if agent.energie <= 0.0 and agent.age < agent.longevite:
+        if agent.age >= agent.longevite:
+            self.morts_naturels += 1
+            if tribu:
+                tribu.morts_naturels += 1
+            cause = "naturellement (vieillesse)"
+        elif agent.energie <= 0.0:
             self.morts_famine += 1
             if tribu:
                 tribu.morts_famine += 1
             cause = "de faim"
         else:
-            self.morts_naturels += 1
+            self.morts_sante += 1
             if tribu:
-                tribu.morts_naturels += 1
-            cause = "naturellement (vieillesse)" if agent.age >= agent.longevite else "naturellement (santé)"
+                tribu.morts_sante += 1
+            cause = "de blessures (santé = 0)"
         agents_morts.append(agent)
         self.logs.append(f"[T{self.tour}] Kiklos {agent.id + 1} mort {cause}")
 
@@ -1697,7 +1705,7 @@ class MondeDynamique2D:
             zone = self.zone_at(ag.pos)
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
             cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
-            cout *= 0.75 + ag.genome.get("metabolisme") * 0.5
+            cout *= 0.85 + ag.genome.get("metabolisme") * 0.3
             ag.energie = float(np.clip(
                 ag.energie + zone.fertilite * GAIN_FERTILITE_PAR_PAS - cout - COUT_FAIM_PAR_TOUR, 0.0, ENERGIE_MAX
             ))

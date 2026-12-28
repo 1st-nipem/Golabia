@@ -161,6 +161,7 @@ def run_pygame():
             ("nb_tribus", "Nombre de tribus", 1, 8, 1),
             ("kiklos_par_tribu", "Kiklos par tribu", 1, 40, 1),
             ("plantes", "Végétaux (plantes)", 0, 400, 10),
+            ("herbivores", "Herbivores", 0, 80, 1),
             ("obstacles", "Obstacles", 0, 100, 1),
             ("capacite_tribu", "Capacité par tribu", 1, 30, 1),
         ),
@@ -184,6 +185,7 @@ def run_pygame():
     tribus_repliees = set()
     tribu_hitboxes = []
     kiklos_hitboxes = []
+    genealogie_hitboxes = []
     scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     contenu_hauteur = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
     scrollbar_rects = {}
@@ -270,6 +272,7 @@ def run_pygame():
             "nb_tribus": ecran_demarrage["nb_tribus"],
             "kiklos_par_tribu": ecran_demarrage["kiklos_par_tribu"],
             "plantes": ecran_demarrage["plantes"],
+            "herbivores": ecran_demarrage["herbivores"],
             "obstacles": ecran_demarrage["obstacles"],
             "capacite_tribu": ecran_demarrage["capacite_tribu"],
             "nom_tribu": ecran_demarrage["nom_tribu"],
@@ -682,6 +685,7 @@ def run_pygame():
                 ("Kiklos créés", monde.compter_kiklos_total()),
                 ("Morts naturels", getattr(monde, "morts_naturels", 0)),
                 ("Morts de faim", getattr(monde, "morts_famine", 0)),
+                ("Morts (santé = 0)", getattr(monde, "morts_sante", 0)),
                 ("Générations", max((agent.generation for agent in monde.agents), default=0)),
                 ("Objets", len(monde.objets)),
                 ("Plantes", len(monde.plantes)),
@@ -770,9 +774,11 @@ def run_pygame():
                     draw_text(cst, tribu.nom, px + 34, py + 3, TEXT, tiny)
                     morts_famine_tribu = getattr(tribu, "morts_famine", 0)
                     morts_naturels_tribu = getattr(tribu, "morts_naturels", 0)
-                    compte = (f"{len(vivants)} vivants / {len(membres)} · morts"
-                              f" {morts_naturels_tribu + morts_famine_tribu}"
-                              f" (naturels {morts_naturels_tribu}, faim {morts_famine_tribu})")
+                    morts_sante_tribu = getattr(tribu, "morts_sante", 0)
+                    total_morts = morts_naturels_tribu + morts_famine_tribu + morts_sante_tribu
+                    compte = (f"{len(vivants)} vivants / {len(membres)} · morts {total_morts}"
+                              f" (naturels {morts_naturels_tribu}, faim {morts_famine_tribu},"
+                              f" santé {morts_sante_tribu})")
                     compte_img = cached_render(tiny, compte, True, MUTED)
                     cst.blit(compte_img, (width - 22 - compte_img.get_width(), py + 4))
                 py += 27
@@ -1016,6 +1022,7 @@ def run_pygame():
 
     def dessiner_arbre_genealogique(surface, px, x, width, py, agent_id):
         """Arbre généalogique : aïeux au-dessus, descendants en dessous."""
+        genealogie_hitboxes.clear()
         registre = getattr(monde, "registre_agents", {})
         agent = registre.get(agent_id)
         if agent is None:
@@ -1065,6 +1072,9 @@ def run_pygame():
                     pygame.draw.circle(surface, (90, 96, 108), (int(cx), int(cy)), 7, 2)
                 if identifiant == agent.id:
                     pygame.draw.circle(surface, (30, 34, 44), (int(cx), int(cy)), 10, 2)
+                genealogie_hitboxes.append(
+                    (pygame.Rect(int(cx) - 11, int(cy) - 11, 22, 22), identifiant)
+                )
                 etiquette = f"K{identifiant + 1}"
                 img = cached_render(tiny, etiquette, True, TEXT)
                 surface.blit(img, (cx - img.get_width() / 2, cy + 10))
@@ -1525,6 +1535,15 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
+                    noeud_genealogique = next(
+                        (ident for rect, ident in genealogie_hitboxes if rect.collidepoint(event.pos)),
+                        None,
+                    )
+                    if noeud_genealogique is not None:
+                        selection = ("kiklos", noeud_genealogique)
+                        selected_id = None
+                        status_message = f"Kiklos {noeud_genealogique + 1} sélectionné — fiche actualisée"
+                        continue
                     panel_left = width - PANEL_WIDTH - INFO_PANEL_WIDTH
                     if (panel_left + 18 <= event.pos[0] < panel_left + PANEL_WIDTH - 18
                             and 58 <= event.pos[1] < 88):
