@@ -914,26 +914,31 @@ class MondeDynamique2D:
             plante.mettre_a_jour(zone, lumiere)
 
     def recolter_plante(self, agent, plante):
-        """Transfère le stock disponible d'une plante vers l'énergie d'un agent."""
+        """Transfère une récolte entière, sans petits prélèvements opportunistes."""
         gagnant = self._priorite_recolte.get(plante.id)
         if gagnant is not None and gagnant != agent.id:
             return 0.0
         if agent.genome.get("regime_alimentaire") >= SEUIL_REGIME_CARNIVORE:
             return 0.0
-        gain = plante.recolter()
+        if not plante.actualiser_disponibilite():
+            return 0.0
+
+        capacite = max(0.0, ENERGIE_MAX - agent.energie)
+        disponible = max(0.0, plante.energie - ENERGIE_MIN_PLANTE)
+        quantite = min(capacite, disponible)
+        # À 50 d'énergie, 40 sont disponibles. Si le Kiklos ne peut pas
+        # absorber au moins 40, il laisse la plante intacte.
+        if quantite < RECOLTE_MIN_KIKLOS:
+            return 0.0
+
+        gain = plante.recolter(quantite)
         if gain <= 0.0:
             return 0.0
-        energie_avant = agent.energie
         agent.energie = float(np.clip(agent.energie + gain, 0.0, ENERGIE_MAX))
-        gain_effectif = agent.energie - energie_avant
-        if gain_effectif < gain:
-            plante.energie = min(plante.energie_max, plante.energie + (gain - gain_effectif))
-            plante.mettre_a_jour_taille()
-            plante.actualiser_disponibilite()
         self.logs.append(
-            f"[T{self.tour}] Kiklos {agent.id + 1} récolte {gain_effectif:.1f} énergie ({plante.id})"
+            f"[T{self.tour}] Kiklos {agent.id + 1} récolte {gain:.1f} énergie ({plante.id})"
         )
-        return gain_effectif
+        return gain
 
     def seuils_adaptatifs(self):
         if len(self.prototypes_sensoriels) < 2:
@@ -1145,6 +1150,7 @@ class MondeDynamique2D:
                 agent for agent in self.grille_agents.proches(plante.pos, DISTANCE_RECOLTE + 2.0)
                 if agent.est_vivant()
                 and agent.genome.get("regime_alimentaire") < SEUIL_REGIME_CARNIVORE
+                and ENERGIE_MAX - agent.energie >= RECOLTE_MIN_KIKLOS
                 and _distance_sq(agent.pos, plante.pos) <= (DISTANCE_RECOLTE + 2.0) ** 2
             ]
             if len(candidats) < 2:

@@ -175,3 +175,64 @@ def test_unavailable_plants_are_not_targets_for_kiklos():
     while plant.energie < 50.0:
         plant.mettre_a_jour(ZoneTest(), luminosite=1.0)
     assert world.plantes_les_plus_proches(position) == [plant]
+
+
+def test_kiklos_never_take_a_partial_harvest_below_40():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    position = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_RECOLTE_MIN", position, zone_id=world.zone_at(position).id, energie=50.0)
+    agent.genome.genes["regime_alimentaire"] = 0.10
+    world._priorite_recolte = {}
+    world.agents = [agent]
+
+    # Capacité restante insuffisante : ni le Kiklos ni la plante ne changent.
+    agent.energie = 120.0
+    assert world.recolter_plante(agent, plant) == 0.0
+    assert agent.energie == 120.0
+    assert plant.energie == 50.0
+    assert plant.recoltable is True
+
+    # Avec exactement 40 unités de capacité, la récolte est complète.
+    agent.energie = 110.0
+    assert world.recolter_plante(agent, plant) == 40.0
+    assert agent.energie == 150.0
+    assert plant.energie == 10.0
+    assert plant.recoltable is False
+
+
+def test_kiklos_harvest_only_what_they_can_absorb_when_capacity_is_at_least_40():
+    world = MondeDynamique2D()
+    agent = world.agents[0]
+    position = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_RECOLTE_CAPACITE", position, zone_id=world.zone_at(position).id, energie=100.0)
+    agent.genome.genes["regime_alimentaire"] = 0.10
+    world._priorite_recolte = {}
+    world.agents = [agent]
+
+    agent.energie = 100.0  # Capacité de 50 : récolte de 50, pas de petit reliquat.
+    assert world.recolter_plante(agent, plant) == 50.0
+    assert agent.energie == 150.0
+    assert plant.energie == 50.0
+    assert plant.recoltable is True
+
+
+def test_kiklos_without_40_energy_capacity_do_not_reserve_a_plant():
+    world = MondeDynamique2D()
+    first, second = world.agents[:2]
+    position = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_COMPETITION_CAPACITE", position, zone_id=world.zone_at(position).id, energie=50.0)
+    for agent, energy in ((first, 120.0), (second, 130.0)):
+        agent.pos = position.copy()
+        agent.energie = energy
+        agent.genome.genes["regime_alimentaire"] = 0.10
+    world.agents = [first, second]
+    world.grille_agents.reconstruire(world.agents)
+    world.plantes = [plant]
+    world.grille_plantes.reconstruire(world.plantes)
+
+    world._resoudre_competitions_ressources()
+
+    assert plant.id not in world._priorite_recolte
+    assert world.recolter_plante(first, plant) == 0.0
+    assert plant.energie == 50.0
