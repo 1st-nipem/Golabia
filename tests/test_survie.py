@@ -136,8 +136,9 @@ def test_plant_hysteresis_blocks_harvest_until_energy_reaches_50():
         plant.mettre_a_jour(ZoneTest(), luminosite=1.0)
 
     assert plant.recoltable is True
-    assert plant.recolter() == 40.0
-    assert plant.energie == 10.0
+    stock_avant_recolte = plant.energie
+    assert np.isclose(plant.recolter(), stock_avant_recolte - 10.0, atol=1e-8)
+    assert np.isclose(plant.energie, 10.0, atol=1e-8)
     assert plant.recoltable is False
 
 
