@@ -215,3 +215,24 @@ def test_kiklos_harvest_only_what_they_can_absorb_when_capacity_is_at_least_40()
     assert agent.energie == 150.0
     assert plant.energie == 50.0
     assert plant.recoltable is True
+
+
+def test_kiklos_without_40_energy_capacity_do_not_reserve_a_plant():
+    world = MondeDynamique2D()
+    first, second = world.agents[:2]
+    position = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([45.0, 0.0], dtype=np.float32)
+    plant = Plante("PLANTE_COMPETITION_CAPACITE", position, zone_id=world.zone_at(position).id, energie=50.0)
+    for agent, energy in ((first, 120.0), (second, 130.0)):
+        agent.pos = position.copy()
+        agent.energie = energy
+        agent.genome.genes["regime_alimentaire"] = 0.10
+    world.agents = [first, second]
+    world.grille_agents.reconstruire(world.agents)
+    world.plantes = [plant]
+    world.grille_plantes.reconstruire(world.plantes)
+
+    world._resoudre_competitions_ressources()
+
+    assert plant.id not in world._priorite_recolte
+    assert world.recolter_plante(first, plant) == 0.0
+    assert plant.energie == 50.0
