@@ -6,6 +6,22 @@ import math
 import random
 
 
+# Valeurs canoniques des choix catégoriels proposés dans l'interface.
+# Elles doivent rester cohérentes avec les seuils de Genome.chronotype et du moteur.
+VALEURS_GENES_CATEGORIELS = {
+    "chronotype": {"diurne": 0.10, "nocturne": 0.50, "crépusculaire": 0.90},
+    "regime_alimentaire": {"herbivore": 0.05, "omnivore": 0.50, "carnivore": 0.95},
+}
+
+
+def encoder_choix_gene(nom, choix):
+    """Convertit un choix lisible de l'interface en valeur génétique normalisée."""
+    try:
+        return VALEURS_GENES_CATEGORIELS[nom][choix]
+    except KeyError as exc:
+        raise ValueError(f"Choix catégoriel inconnu pour {nom}: {choix}") from exc
+
+
 GENES_DEFAUT = {
     "vitesse_max": 0.50, "perception_radius": 0.50,
     "tolerance_temperature": 0.30, "tolerance_humidite": 0.30,
