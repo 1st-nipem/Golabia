@@ -1698,7 +1698,7 @@ class MondeDynamique2D:
                     if _distance_sq(ag.pos, plante.pos) <= DISTANCE_RECOLTE ** 2:
                         if self.recolter_plante(ag, plante) > 0.0:
                             break
-            # Effets de zone : coût de déplacement climatique, gain selon fertilité.
+            # Effets de zone : coût de déplacement climatique.
             zone = self.zone_at(ag.pos)
             extreme = max(0.0, abs(zone.temperature - 0.5), abs(zone.humidite - 0.5))
             cout = COUT_DEPLACEMENT_PAR_PAS * (1.0 + COUT_CLIMAT_EXTRA * extreme / SEUIL_CLIMAT_EXTREME)
