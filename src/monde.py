@@ -2,7 +2,9 @@
 
 import colorsys
 import math
+import os
 import random
+import time
 
 import numpy as np
 import torch
@@ -63,6 +65,48 @@ class _BoundedList(list):
 
 NB_MEMOIRES_NAV_ENTRAINEMENT = 50
 DELAI_ECHANGE_VISUEL = 20
+
+
+class _ProfilageSimulation:
+    """Mesure les coûts du moteur, activable avec GOLABIA_PROFILE=1."""
+
+    INTERVALLE_RAPPORT = 100
+
+    def __init__(self):
+        self.actif = os.environ.get("GOLABIA_PROFILE", "").strip().lower() in {"1", "true", "oui", "yes"}
+        self.mesures = {}
+        self.nb_tours = 0
+
+    def mesurer(self, nom, fonction, *args, **kwargs):
+        if not self.actif:
+            return fonction(*args, **kwargs)
+        debut = time.perf_counter()
+        try:
+            return fonction(*args, **kwargs)
+        finally:
+            duree = (time.perf_counter() - debut) * 1000.0
+            stats = self.mesures.setdefault(nom, [0.0, 0.0, 0])
+            stats[0] += duree
+            stats[1] = max(stats[1], duree)
+            stats[2] += 1
+
+    def terminer_tour(self, duree_totale_ms, tour):
+        if not self.actif:
+            return
+        self.nb_tours += 1
+        stats = self.mesures.setdefault("agents_et_traitements_non_detailles", [0.0, 0.0, 0])
+        detaillees = sum(v[0] for k, v in self.mesures.items() if k != "agents_et_traitements_non_detailles")
+        residuel = max(0.0, duree_totale_ms - detaillees)
+        stats[0] += residuel
+        stats[1] = max(stats[1], residuel)
+        stats[2] += 1
+        if self.nb_tours % self.INTERVALLE_RAPPORT == 0:
+            print(f"\\n[PROFIL GOLABIA] Tour {tour} — moyenne sur {self.INTERVALLE_RAPPORT} tours (ms)")
+            for nom, (total, maximum, appels) in sorted(self.mesures.items(), key=lambda item: item[1][0], reverse=True):
+                moyenne = total / max(1, appels)
+                print(f"  {nom}: {moyenne:.3f} ms/appel | max {maximum:.3f} ms | {appels} appels")
+            self.mesures.clear()
+
 
 
 def _selectionner_memoires_navigation(memoire):
@@ -321,6 +365,7 @@ PARAMETRES_INITIAUX_DEFAUT = {
 class MondeDynamique2D:
     def __init__(self, mode_couleurs=MODE_COULEURS_MONDE, parametres=None):
         self.mode_couleurs = mode_couleurs
+        self._profilage = _ProfilageSimulation()
         self.parametres_initiaux = dict(PARAMETRES_INITIAUX_DEFAUT)
         if parametres:
             self.parametres_initiaux.update(parametres)
@@ -343,6 +388,9 @@ class MondeDynamique2D:
         self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
         self._dans_step = False
+        if debut_step is not None:
+            duree_totale = (time.perf_counter() - debut_step) * 1000.0
+            self._profilage.terminer_tour(duree_totale, self.tour)
         self._initialisation_en_cours = False
         self.morts_famine = 0
         self.morts_naturels = 0
@@ -1629,21 +1677,22 @@ class MondeDynamique2D:
         )
 
     def step(self):
+        debut_step = time.perf_counter() if self._profilage.actif else None
         self._dans_step = True
         self.tour += 1
         self._metissages_tour = set()
-        self.mettre_a_jour_objets()
-        self.mettre_a_jour_flore()
+        self._profilage.mesurer("mise_a_jour_objets", self.mettre_a_jour_objets)
+        self._profilage.mesurer("mise_a_jour_flore", self.mettre_a_jour_flore)
         if len(self.grille_plantes) != len(self.plantes):
             self.grille_plantes.reconstruire(self.plantes)
         if len(self.grille_obstacles) != len(self.obstacles):
             self.grille_obstacles.reconstruire(self.obstacles)
         self.grille_agents.reconstruire(self.agents)
         self.grille_faune.reconstruire(self.faune.animaux)
-        self.faune.mettre_a_jour(self)
+        self._profilage.mesurer("mise_a_jour_faune", self.faune.mettre_a_jour, self)
         self.grille_faune.reconstruire(self.faune.animaux)
-        self._resoudre_competitions_ressources()
-        self._echanger_lexiques()
+        self._profilage.mesurer("competitions_ressources", self._resoudre_competitions_ressources)
+        self._profilage.mesurer("echanges_lexicaux", self._echanger_lexiques)
         for tribu in self.tribus:
             tribu.mettre_a_jour_pression()
         for agent in self.agents:
@@ -1651,9 +1700,9 @@ class MondeDynamique2D:
             agent.pression_surpopulation = tribu_agent.pression_surpopulation if tribu_agent else 0.0
         # La reconnaissance collective évolue plus lentement que les déplacements.
         if self.tour % 5 == 0:
-            self._mettre_a_jour_reconnaissance_tribale()
-        self._resoudre_rencontres_agressives()
-        self._tenter_predation_kiklos()
+            self._profilage.mesurer("reconnaissance_tribale", self._mettre_a_jour_reconnaissance_tribale)
+        self._profilage.mesurer("combats_sociaux", self._resoudre_rencontres_agressives)
+        self._profilage.mesurer("predation_kiklos", self._tenter_predation_kiklos)
         agents_morts = []
         for ag in self.agents:
             if ag.cooldown_reproduction > 0:
@@ -1946,7 +1995,9 @@ class MondeDynamique2D:
         for tribu in self.tribus:
             if tribu.apprentissage_modifie:
                 cerveau = self._assurer_cerveau_tribu(tribu)
-                entrainer_vlm(
+                self._profilage.mesurer(
+                    f"entrainement_vlm_tribu_{tribu.id}",
+                    entrainer_vlm,
                     cerveau,
                     tribu.optimizer,
                     list(tribu.memoire_visuelle),
