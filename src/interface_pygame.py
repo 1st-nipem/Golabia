@@ -190,6 +190,8 @@ def run_pygame():
     genealogie_hitboxes = []
     infos_sections_repliees = set()
     infos_hitboxes = {}
+    infos_tab_hitboxes = {}
+    infos_onglet = "information"
     infos_scroll_buttons = {}
     infos_scroll = 0
     infos_content_height = 0
@@ -412,13 +414,8 @@ def run_pygame():
         else:
             pygame.draw.circle(surface, color, (x, y), radius)
             pygame.draw.circle(surface, border, (x, y), radius, width)
-        if known:
-            label = " ".join(monde.dictionnaire_objets[obj["id"]]["mots"])
-        else:
-            rumour = next((r for r in monde.rumeurs if r["obj_id"] == obj["id"]), None)
-            label = " ".join(rumour["mots"]) if rumour else "?"
-        label_img = cached_render(tiny, label, True, (38, 43, 52))
-        surface.blit(label_img, (x - label_img.get_width() // 2, y + radius + 3))
+        # Les noms appris restent dans la mémoire des tribus, mais ne sont
+        # plus affichés au-dessus des éléments du monde.
 
     def draw_panel(surface, x, y, width, height):
         tribu_hitboxes.clear()
@@ -853,17 +850,12 @@ def run_pygame():
             if not obj:
                 return []
             f_n, c_n, t_n, m_n, d_n = obj["attributs"]
-            appris = monde.dictionnaire_objets.get(ident)
             rows = [
                 ("Type", "objet"), ("Identifiant", ident),
                 ("Forme", f_n), ("Couleur", c_n), ("Taille", t_n),
                 ("Mouvement", m_n), ("Déplacement", d_n),
                 ("Position", f"({float(obj['pos'][0]):.0f}, {float(obj['pos'][1]):.0f})"),
-                ("Nom émergent", " ".join(appris["mots"]) if appris else "non nommé"),
             ]
-            rumeur = next((r for r in monde.rumeurs if r["obj_id"] == ident), None)
-            if rumeur:
-                rows.append(("Rumeur", " ".join(rumeur["mots"])))
             return rows
         if type_e == "kiklos":
             registre = getattr(monde, "registre_agents", {a.id: a for a in monde.agents})
@@ -936,48 +928,40 @@ def run_pygame():
             if not plante:
                 return []
             zone = next((z for z in monde.zones if z.id == plante.zone_id), None)
-            nomme = monde.dictionnaire_elements.get(f"DECOR_{plante.id}")
             return [
                 ("Type", "plante"), ("Identifiant", plante.id),
                 ("Énergie", f"{plante.energie:.0f}/{plante.energie_max:.0f}"),
                 ("Taille", f"{plante.taille:.2f}"),
                 ("Zone", zone.nom if zone else plante.zone_id),
-                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
             ]
         if type_e == "animal":
             animal = next((a for a in monde.faune.animaux if a.id == ident), None)
             if not animal:
                 return []
-            nomme = monde.dictionnaire_elements.get(f"DECOR_ANIMAL_{animal.id}")
             return [
                 ("Type", "faune"), ("Identifiant", animal.id),
                 ("Espèce", animal.espece),
                 ("Régime", "carnivore" if animal.carnivore else "herbivore"),
                 ("Énergie", f"{animal.energie:.0f}"), ("Santé", f"{animal.sante:.0f}"),
                 ("Vitesse", f"{animal.vitesse:.2f}"),
-                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
             ]
         if type_e == "obstacle":
             ob = next((o for o in monde.obstacles if o.id == ident), None)
             if not ob:
                 return []
-            nomme = monde.dictionnaire_elements.get(f"DECOR_OBSTACLE_{ob.id}")
             return [
                 ("Type", "obstacle"), ("Identifiant", ob.id), ("Nature", ob.type),
                 ("Rayon", f"{ob.rayon:.1f}"),
                 ("Position", f"({float(ob.pos[0]):.0f}, {float(ob.pos[1]):.0f})"),
-                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
             ]
         if type_e == "zone":
             zone = next((z for z in monde.zones if z.id == ident), None)
             if not zone:
                 return []
-            nomme = monde.dictionnaire_elements.get(f"DECOR_ZONE_{zone.id}")
             return [
                 ("Type", "zone climatique"), ("Identifiant", zone.id), ("Nom", zone.nom),
                 ("Température", f"{zone.temperature:.2f}"), ("Humidité", f"{zone.humidite:.2f}"),
                 ("Fertilité", f"{zone.fertilite:.2f}"), ("Rayon", f"{zone.rayon:.0f}"),
-                ("Nom émergent", " ".join(nomme["mots"]) if nomme else "non nommé"),
             ]
         return []
 
@@ -989,73 +973,106 @@ def run_pygame():
         return infos_cache["rows"]
 
     def dessiner_arbre_genealogique(surface, px, x, width, py, agent_id):
-        """Arbre généalogique : aïeux au-dessus, descendants en dessous."""
+        """Affiche tous les ascendants et descendants connus du Kiklos sélectionné."""
         genealogie_hitboxes.clear()
         registre = getattr(monde, "registre_agents", {})
         agent = registre.get(agent_id)
         if agent is None:
             return py
         enfants_par_parent = getattr(monde, "enfants_par_parent", {})
+        zone_visible = surface.get_clip()
 
-        def trier(ids, limite=4):
-            return sorted(ids, key=lambda i: i)[:limite]
+        vus = {agent.id}
+        niveaux_ascendants = []
+        niveau = {agent.id}
+        while niveau:
+            parents = sorted({
+                parent_id
+                for identifiant in niveau
+                for parent_id in getattr(registre.get(identifiant), "parents", ())
+                if parent_id in registre and parent_id not in vus
+            })
+            if not parents:
+                break
+            niveaux_ascendants.append(parents)
+            vus.update(parents)
+            niveau = set(parents)
 
-        grands_parents = trier({
-            grand_id
-            for parent_id in agent.parents
-            for parent in [registre.get(parent_id)]
-            if parent is not None
-            for grand_id in parent.parents
-        })
-        parents = trier(agent.parents)
-        enfants = trier(enfants_par_parent.get(agent.id, ()))
-        draw_text(surface, "GÉNÉALOGIE", px, py, MUTED, tiny)
+        vus_descendants = {agent.id}
+        niveaux_descendants = []
+        niveau = {agent.id}
+        while niveau:
+            enfants = sorted({
+                enfant_id
+                for identifiant in niveau
+                for enfant_id in enfants_par_parent.get(identifiant, ())
+                if enfant_id in registre and enfant_id not in vus_descendants
+            })
+            if not enfants:
+                break
+            niveaux_descendants.append(enfants)
+            vus_descendants.update(enfants)
+            niveau = set(enfants)
+
+        niveaux = list(reversed(niveaux_ascendants)) + [[agent.id]] + niveaux_descendants
+        draw_text(surface, "GÉNÉALOGIE COMPLÈTE", px, py, MUTED, tiny)
         py += 22
-        centre_x = x + (width - 30) / 2
-        positions = {}
-        niveaux = (
-            ("Aïeux", grands_parents),
-            ("Parents", parents),
-            ("", [agent.id]),
-            ("Enfants", enfants),
-        )
-        for titre, ids in niveaux:
-            if titre:
-                draw_text(surface, titre, px, py, MUTED, tiny)
-                py += 14
-            if not ids:
-                py += 8
-                continue
-            espacement = min(70, (width - 60) / max(1, len(ids)))
+        centre_x = x + width / 2
+        positions = []
+        for index, ids in enumerate(niveaux):
+            if index < len(niveaux_ascendants):
+                generation = f"Aïeux · génération {index + 1}"
+            elif index == len(niveaux_ascendants):
+                generation = "Kiklos sélectionné"
+            else:
+                generation = f"Descendance · génération {index - len(niveaux_ascendants)}"
+            draw_text(surface, f"{generation} ({len(ids)})", px, py, MUTED, tiny)
+            py += 15
+            espacement = (width - 34) / max(1, len(ids))
             debut = centre_x - espacement * (len(ids) - 1) / 2
-            for index, identifiant in enumerate(ids):
+            y_noeud = py + 7
+            couche_positions = {}
+            for i, identifiant in enumerate(ids):
                 noeud = registre.get(identifiant)
-                cx = debut + index * espacement
-                cy = py + 8
-                positions[identifiant] = (cx, cy)
+                cx = debut + i * espacement
                 vivant = noeud is not None and noeud.est_vivant()
                 couleur = noeud.couleur_lignee if noeud is not None else (120, 126, 138)
-                pygame.draw.circle(surface, couleur, (int(cx), int(cy)), 7)
+                rayon = max(2, min(6, int(espacement / 3)))
+                pygame.draw.circle(surface, couleur, (int(cx), int(y_noeud)), rayon)
                 if not vivant:
-                    pygame.draw.circle(surface, (90, 96, 108), (int(cx), int(cy)), 7, 2)
+                    pygame.draw.circle(surface, (90, 96, 108), (int(cx), int(y_noeud)), rayon, 1)
                 if identifiant == agent.id:
-                    pygame.draw.circle(surface, (30, 34, 44), (int(cx), int(cy)), 10, 2)
-                genealogie_hitboxes.append(
-                    (pygame.Rect(int(cx) - 11, int(cy) - 11, 22, 22), identifiant)
-                )
-                etiquette = f"K{identifiant + 1}"
-                img = cached_render(tiny, etiquette, True, TEXT)
-                surface.blit(img, (cx - img.get_width() / 2, cy + 10))
-            py += 32
-        for enfant_id in (*parents, *enfants):
-            noeud = registre.get(enfant_id)
-            if noeud is None:
-                continue
-            for parent_id in noeud.parents:
-                if parent_id in positions and enfant_id in positions:
-                    pygame.draw.line(surface, (95, 108, 128),
-                                     positions[parent_id], positions[enfant_id], 1)
-        return py
+                    pygame.draw.circle(surface, (30, 34, 44), (int(cx), int(y_noeud)), rayon + 3, 2)
+                if zone_visible.collidepoint(int(cx), int(y_noeud)):
+                    genealogie_hitboxes.append(
+                        (pygame.Rect(int(cx) - 8, int(y_noeud) - 8, 16, 16), identifiant)
+                    )
+                couche_positions[identifiant] = (cx, y_noeud)
+                if espacement >= 24:
+                    etiquette = cached_render(tiny, f"K{identifiant + 1}", True, TEXT)
+                    surface.blit(etiquette, (cx - etiquette.get_width() / 2, y_noeud + 8))
+            positions.append((ids, couche_positions))
+            py += 27
+            if espacement < 24:
+                identifiants = ", ".join(f"K{i + 1}" for i in ids)
+                for ligne in envelopper_texte(identifiants, tiny, width - 34):
+                    draw_text(surface, ligne, px + 2, py, TEXT, tiny)
+                    py += 14
+
+        for index in range(1, len(positions)):
+            ids_bas, positions_bas = positions[index]
+            _, positions_haut = positions[index - 1]
+            for enfant_id in ids_bas:
+                enfant = registre.get(enfant_id)
+                if enfant is None:
+                    continue
+                for parent_id in getattr(enfant, "parents", ()):
+                    if parent_id in positions_haut and enfant_id in positions_bas:
+                        pygame.draw.line(
+                            surface, (95, 108, 128),
+                            positions_haut[parent_id], positions_bas[enfant_id], 1
+                        )
+        return py + 5
 
     def logs_du_kiklos(agent_id):
         """Retrouve les événements du Kiklos dans le journal global conservé."""
@@ -1100,104 +1117,103 @@ def run_pygame():
         return lignes or [""]
 
     def draw_info_panel(surface, x, y, width, height):
-        """Panneau INFOS avec sections repliables et commandes de défilement."""
+        """Panneau latéral Information avec trois onglets et défilement dédié."""
         nonlocal infos_scroll, infos_content_height
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
-        px = x + 16
-        draw_text(surface, "INFOS", px, y + 18, TEXT, title_font)
-        pygame.draw.line(surface, (65, 74, 88), (px, y + 52), (x + width - 16, y + 52), 1)
+        px = x + 14
+        draw_text(surface, "INFORMATION", px, y + 18, TEXT, title_font)
 
-        rows = infos_du_element_selectionne()
-        zone = pygame.Rect(x + 8, y + 60, width - 24, max(0, height - 68))
+        onglets = (
+            ("information", ("Information", "et caractéristiques")),
+            ("genealogie", ("Généalogie",)),
+            ("journal", ("Journal",)),
+        )
+        tab_y = y + 54
+        tab_width = (width - 28) // 3
+        infos_tab_hitboxes.clear()
+        for index, (cle, lignes) in enumerate(onglets):
+            rect = pygame.Rect(px + index * tab_width, tab_y, tab_width - 3, 38)
+            infos_tab_hitboxes[cle] = rect
+            active = infos_onglet == cle
+            pygame.draw.rect(surface, BLUE if active else (43, 51, 65), rect, border_radius=5)
+            if len(lignes) == 1:
+                image = cached_render(tiny, lignes[0], True, TEXT if active else MUTED)
+                surface.blit(image, (rect.centerx - image.get_width() // 2,
+                                     rect.centery - image.get_height() // 2))
+            else:
+                for ligne_index, ligne in enumerate(lignes):
+                    image = cached_render(tiny, ligne, True, TEXT if active else MUTED)
+                    surface.blit(image, (rect.centerx - image.get_width() // 2,
+                                         rect.y + 5 + ligne_index * 14))
+
+        zone = pygame.Rect(x + 7, y + 98, width - 20, max(0, height - 106))
         old_clip = surface.get_clip()
         surface.set_clip(zone)
-        py = y + 66 - infos_scroll
+        py = zone.y - infos_scroll
         infos_hitboxes.clear()
-        if selection and selection[0] == "kiklos":
-            header = pygame.Rect(px, py, width - 38, 22)
-            infos_hitboxes["genealogie"] = header
-            draw_text(surface, ("▸ " if "genealogie" in infos_sections_repliees else "▾ ") + "GÉNÉALOGIE",
-                      px, py + 2, MUTED, tiny)
-            py += 25
-            if "genealogie" not in infos_sections_repliees:
-                py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
-                py += 6
-            pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
-            py += 10
+        rows = infos_du_element_selectionne()
 
-        if not rows:
-            draw_text(surface, "Aucun élément sélectionné.", px, py, MUTED, small)
-            py += 26
-            draw_text(surface, "Cliquez sur un Kiklos dans MONDE", px, py, MUTED, tiny)
-            py += 17
-            draw_text(surface, "ou directement sur un élément de la carte.", px, py, MUTED, tiny)
-        else:
-            label_width = 112
-            dans_genome = False
-            for label, value in rows:
-                if label == "CARACTÉRISTIQUES (GÉNOME)":
-                    dans_genome = True
-                    header = pygame.Rect(px, py, width - 38, 22)
-                    infos_hitboxes["genome"] = header
-                    pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
-                    py += 7
-                    draw_text(surface, ("▸ " if "genome" in infos_sections_repliees else "▾ ") + label,
-                              px, py, MUTED, tiny)
-                    py += 19
-                    continue
-                if dans_genome and "genome" in infos_sections_repliees:
-                    continue
-                if not label and not value:
-                    py += 5
-                    continue
-                if label:
-                    draw_text(surface, label, px, py, MUTED, tiny)
-                value_text = str(value)
-                max_width = max(40, width - label_width - 26)
-                value_img = cached_render(tiny, value_text, True, TEXT)
-                if value_img.get_width() > max_width:
-                    while value_text and tiny.size(value_text + "…")[0] > max_width:
-                        value_text = value_text[:-1]
-                    value_img = cached_render(tiny, value_text + ("…" if value_text != str(value) else ""), True, TEXT)
-                surface.blit(value_img, (px + label_width, py))
-                py += 17
-
-        # Journal individuel : seules les entrées qui mentionnent ce Kiklos
-        # (naissance, récolte, combat, chasse, décès, transmission, etc.) sont listées.
-        if selection and selection[0] == "kiklos":
-            registre = getattr(monde, "registre_agents", {})
-            agent_cible = registre.get(selection[1])
-            if agent_cible is not None:
-                evenements = logs_du_kiklos(agent_cible.id)
-                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 16, py), 1)
-                py += 8
-                cle_section = "logs"
-                header = pygame.Rect(px, py, width - 38, 22)
-                infos_hitboxes[cle_section] = header
-                etat = "▸ " if cle_section in infos_sections_repliees else "▾ "
-                draw_text(surface, f"{etat}JOURNAL DU KIKLOS ({len(evenements)})", px, py + 2, MUTED, tiny)
+        if infos_onglet == "information":
+            if not rows:
+                draw_text(surface, "Aucun élément sélectionné.", px, py, MUTED, small)
                 py += 22
-                if cle_section not in infos_sections_repliees:
-                    if not evenements:
-                        draw_text(surface, "Aucun événement conservé.", px + 4, py, MUTED, tiny)
-                        py += 17
-                    else:
-                        limite = 60
-                        affiches = evenements[-limite:]
-                        if len(evenements) > limite:
-                            draw_text(surface, f"Derniers {limite} événements :", px + 4, py, MUTED, tiny)
-                            py += 16
-                        largeur_texte = width - 46
-                        for evenement in reversed(affiches):
-                            lignes = envelopper_texte("• " + evenement, tiny, largeur_texte)
-                            for ligne in lignes:
-                                draw_text(surface, ligne, px + 3, py, TEXT, tiny)
-                                py += 15
-                            py += 3
+                draw_text(surface, "Sélectionnez un Kiklos ou un", px, py, MUTED, tiny)
+                py += 16
+                draw_text(surface, "élément directement sur la carte.", px, py, MUTED, tiny)
+                py += 20
+            else:
+                label_width = 106
+                for label, value in rows:
+                    if not label and not value:
+                        py += 5
+                        continue
+                    if label:
+                        draw_text(surface, label, px, py, MUTED, tiny)
+                    valeur = str(value)
+                    max_width = max(45, width - label_width - 26)
+                    lignes = envelopper_texte(valeur, tiny, max_width)
+                    for index, ligne in enumerate(lignes):
+                        draw_text(surface, ligne, px + label_width, py + index * 15, TEXT, tiny)
+                    py += max(17, len(lignes) * 15)
 
-        infos_content_height = max(0, py - (y + 66) + infos_scroll)
+        elif infos_onglet == "genealogie":
+            if selection and selection[0] == "kiklos":
+                py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
+            else:
+                draw_text(surface, "La généalogie est disponible", px, py, MUTED, tiny)
+                py += 16
+                draw_text(surface, "pour un Kiklos sélectionné.", px, py, MUTED, tiny)
+                py += 20
+
+        elif infos_onglet == "journal":
+            if selection and selection[0] == "kiklos":
+                registre = getattr(monde, "registre_agents", {})
+                agent_cible = registre.get(selection[1])
+                evenements = logs_du_kiklos(agent_cible.id) if agent_cible else []
+                draw_text(surface, f"JOURNAL DU KIKLOS ({len(evenements)})", px, py, MUTED, tiny)
+                py += 22
+                if not evenements:
+                    draw_text(surface, "Aucun événement conservé.", px, py, MUTED, tiny)
+                    py += 18
+                else:
+                    limite = 60
+                    affiches = evenements[-limite:]
+                    if len(evenements) > limite:
+                        draw_text(surface, f"Derniers {limite} événements :", px, py, MUTED, tiny)
+                        py += 16
+                    for evenement in reversed(affiches):
+                        for ligne in envelopper_texte("• " + evenement, tiny, width - 42):
+                            draw_text(surface, ligne, px + 2, py, TEXT, tiny)
+                            py += 15
+                        py += 3
+            else:
+                draw_text(surface, "Le journal est disponible", px, py, MUTED, tiny)
+                py += 16
+                draw_text(surface, "pour un Kiklos sélectionné.", px, py, MUTED, tiny)
+                py += 20
+
+        infos_content_height = max(0, py - zone.y + infos_scroll)
         surface.set_clip(old_clip)
-        # Contrôles dédiés au panneau INFOS (indépendants de l'onglet Golabia).
         up = pygame.Rect(x + width - 29, y + 18, 14, 14)
         down = pygame.Rect(x + width - 29, y + height - 25, 14, 14)
         infos_scroll_buttons["up"] = up
@@ -1208,6 +1224,7 @@ def run_pygame():
         surface.blit(cached_render(tiny, "▼", True, TEXT), (down.x + 1, down.y))
         max_scroll = max(0, infos_content_height - zone.height)
         infos_scroll = max(0, min(infos_scroll, max_scroll))
+
     def dessiner_scrollbar(surface, x_panel, width_panel, content_top, ch, max_scroll):
         """Barre de scroll up/down avec pouce draggable."""
         if ch <= 10:
@@ -1292,19 +1309,7 @@ def run_pygame():
             pygame.draw.circle(screen, (35, 40, 48), home, rayon_home, 2)
             nom_home = cached_render(tiny, f"{tribu.nom} · G{tribu.generation}", True, (25, 30, 40))
             screen.blit(nom_home, (home[0] - nom_home.get_width() // 2, home[1] - rayon_home - 14))
-        # Les positions des éléments nommés sont déjà stockées dans le dictionnaire :
-        # un seul passage suffit pour dessiner tous les labels du décor.
-        for cle, entree in monde.dictionnaire_elements.items():
-            position = entree.get("pos")
-            if position is None:
-                continue
-            nom = " ".join(entree["mots"])
-            pos_ecran = world_to_screen(position, inner)
-            couleur_nom = (25, 30, 40) if cle.startswith("DECOR_ZONE_") else (38, 43, 52)
-            decalage_y = -8 if cle.startswith("DECOR_ZONE_") else 4
-            lbl = cached_render(tiny, nom, True, couleur_nom)
-            screen.blit(lbl, (pos_ecran[0] - lbl.get_width() // 2,
-                              pos_ecran[1] + decalage_y))
+        # Les noms appris des éléments du monde ne sont volontairement pas rendus.
         for obj in monde.objets:
             draw_object(screen, obj, inner)
         for agent in monde.agents:
@@ -1602,22 +1607,19 @@ def run_pygame():
                             context_menu = None
                         continue
                     context_menu = None
-                    section_infos = next(
-                        (cle for cle, rect in infos_hitboxes.items() if rect.collidepoint(event.pos)),
+                    onglet_infos_clique = next(
+                        (cle for cle, rect in infos_tab_hitboxes.items() if rect.collidepoint(event.pos)),
                         None,
                     )
-                    if section_infos:
-                        if section_infos in infos_sections_repliees:
-                            infos_sections_repliees.remove(section_infos)
-                        else:
-                            infos_sections_repliees.add(section_infos)
+                    if onglet_infos_clique:
+                        infos_onglet = onglet_infos_clique
                         infos_scroll = 0
                         continue
                     if infos_scroll_buttons.get("up") and infos_scroll_buttons["up"].collidepoint(event.pos):
                         infos_scroll = max(0, infos_scroll - 90)
                         continue
                     if infos_scroll_buttons.get("down") and infos_scroll_buttons["down"].collidepoint(event.pos):
-                        infos_scroll = min(max(0, infos_content_height - (height - BOTTOM_HEIGHT - 68)), infos_scroll + 90)
+                        infos_scroll = min(max(0, infos_content_height - (height - BOTTOM_HEIGHT - 106)), infos_scroll + 90)
                         continue
                     noeud_genealogique = next(
                         (ident for rect, ident in genealogie_hitboxes if rect.collidepoint(event.pos)),
@@ -1727,24 +1729,37 @@ def run_pygame():
                     creation_dialog["scroll"] = max(
                         0, min(max_scroll, creation_dialog.get("scroll", 0) - int(event.y * 42))
                     )
-                elif pygame.key.get_mods() & pygame.KMOD_CTRL:
-                    map_zoom = max(1.0, min(8.0, map_zoom * (1.20 ** event.y)))
-                    if map_zoom <= 1.0:
-                        map_pan["x"] = 0.0
-                        map_pan["y"] = 0.0
-                    else:
-                        _limiter_pan(inner)
-                elif map_zoom > 1.0:
-                    # Carte zoomée : la roulette déplace la vue, Shift + roulette
-                    # la déplace horizontalement. Sinon elle fait défiler le panneau.
-                    if pygame.key.get_mods() & pygame.KMOD_SHIFT:
-                        map_pan["x"] -= int(event.y * 45) + int(event.x * 45)
-                    else:
-                        map_pan["y"] += int(event.y * 45)
-                        map_pan["x"] += int(event.x * 45)
-                    _limiter_pan(inner)
                 else:
-                    defiler(-int(event.y * 45))
+                    mouse_x, mouse_y = pygame.mouse.get_pos()
+                    main_panel = pygame.Rect(
+                        width - PANEL_WIDTH - INFO_PANEL_WIDTH, 0,
+                        PANEL_WIDTH, height - BOTTOM_HEIGHT
+                    )
+                    info_panel = pygame.Rect(
+                        width - INFO_PANEL_WIDTH, 0,
+                        INFO_PANEL_WIDTH, height - BOTTOM_HEIGHT
+                    )
+                    if info_panel.collidepoint(mouse_x, mouse_y):
+                        max_scroll = max(
+                            0, infos_content_height - (height - BOTTOM_HEIGHT - 106)
+                        )
+                        infos_scroll = max(0, min(max_scroll, infos_scroll - int(event.y * 45)))
+                    elif main_panel.collidepoint(mouse_x, mouse_y):
+                        defiler(-int(event.y * 45))
+                    elif pygame.key.get_mods() & pygame.KMOD_CTRL:
+                        map_zoom = max(1.0, min(8.0, map_zoom * (1.20 ** event.y)))
+                        if map_zoom <= 1.0:
+                            map_pan["x"] = 0.0
+                            map_pan["y"] = 0.0
+                        else:
+                            _limiter_pan(inner)
+                    elif map_zoom > 1.0:
+                        if pygame.key.get_mods() & pygame.KMOD_SHIFT:
+                            map_pan["x"] -= int(event.y * 45) + int(event.x * 45)
+                        else:
+                            map_pan["y"] += int(event.y * 45)
+                            map_pan["x"] += int(event.x * 45)
+                        _limiter_pan(inner)
 
         if monde is not None and not paused:
             # Évite le "spiral of death" : un frame lent ne doit pas déclencher

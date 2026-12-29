@@ -445,3 +445,39 @@ def test_starving_carnivore_loses_health():
     predator.mettre_a_jour(world)
     assert predator.energie < 25.0
     assert predator.sante < health_before
+
+
+
+def test_dead_and_empty_tribes_do_not_count_toward_live_tribe_limit():
+    world = MondeDynamique2D()
+    for tribu_id in range(1, 25):
+        world.tribus.append(Tribu(tribu_id))
+
+    assert len(world.tribus) == 25
+    assert world.compter_tribus_vivantes() == 1
+
+
+def test_a_tribe_with_no_living_members_is_not_counted():
+    world = MondeDynamique2D()
+    world.agents[0].sante = 0.0
+
+    assert world.compter_tribus_vivantes() == 0
+
+
+
+def test_new_tribe_can_be_created_when_historical_tribes_are_empty():
+    world = MondeDynamique2D()
+    world.obstacles = []
+    for tribu in world.tribus:
+        tribu.home = np.asarray([40.0, 40.0], dtype=np.float32)
+    for tribu_id in range(1, 25):
+        tribu = Tribu(tribu_id)
+        tribu.home = np.asarray([40.0, 40.0], dtype=np.float32)
+        world.tribus.append(tribu)
+    world.prochaine_tribu_id = 25
+
+    created = world.ajouter_nouvelle_tribu([500.0, 500.0], nombre_fondateurs=2)
+
+    assert created is not None
+    assert len(world.tribus) == 26
+    assert world.compter_tribus_vivantes() == 2

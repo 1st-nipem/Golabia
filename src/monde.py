@@ -556,6 +556,14 @@ class MondeDynamique2D:
             if agent.est_vivant() and (tribu_id is None or agent.tribu_id == tribu_id)
         )
 
+    def compter_tribus_vivantes(self):
+        """Compte les tribus possédant au moins un Kiklos vivant."""
+        tribus_connues = {tribu.id for tribu in self.tribus}
+        return len({
+            agent.tribu_id for agent in self.agents
+            if agent.est_vivant() and agent.tribu_id in tribus_connues
+        })
+
     def compter_kiklos_total(self, tribu_id=None):
         """Compte les Kiklos connus du registre, y compris les morts, par appartenance actuelle/historique."""
         registre = getattr(self, "registre_agents", {})
@@ -684,8 +692,9 @@ class MondeDynamique2D:
         position = np.clip(np.asarray(pos, dtype=np.float32), 12.0, WORLD_SIZE - 12.0)
         if not self.position_libre(position, marge=HOME_RADIUS):
             return None
-        if any(_distance_sq(position, tribu.home) < DISTANCE_MIN_HOMES_TRIBUS ** 2
-               for tribu in self.tribus) or len(self.tribus) >= 20:
+        if (any(_distance_sq(position, tribu.home) < DISTANCE_MIN_HOMES_TRIBUS ** 2
+                for tribu in self.tribus)
+                or self.compter_tribus_vivantes() >= 20):
             return None
         if couleur is None:
             hue = random.random()
@@ -1173,7 +1182,8 @@ class MondeDynamique2D:
 
     def _fonder_nouveaux_homes(self):
         """Essaime lorsqu'une tribu dépasse le seuil de densité de son Home."""
-        if len(self.tribus) >= 20 or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE:
+        if (self.compter_tribus_vivantes() >= 20
+                or self.tour - self._dernier_essaimage_tour < DELAI_ESSAIMAGE):
             return
         for tribu_origine in self.tribus:
             vivants = [agent for agent in self.agents
