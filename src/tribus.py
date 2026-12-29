@@ -65,6 +65,14 @@ class Tribu:
         self.noms_individus = {}
         self.memoire_visuelle = _BoundedList(128)
         self.memoire_nav = _BoundedList(128)
+        # Chaque culture possède ses connaissances sensorielles et son VLM.
+        self.dictionnaire_objets = {}
+        self.dictionnaire_elements = {}
+        self.prototypes_sensoriels = _BoundedList(256)
+        self.nb_zero_shot = 0
+        self.cerveau = None
+        self.optimizer = None
+        self.apprentissage_modifie = False
         self.capacite = CAPACITE_TRIBU
         self.pression_surpopulation = 0.0
         # Statistiques de mortalité propres à la tribu.
@@ -105,8 +113,10 @@ class Tribu:
         """Stocke les observations et trajets propres à cette tribu."""
         if capteur is not None:
             self.memoire_visuelle.append((capteur, list(mots)))
+            self.apprentissage_modifie = True
         if phrase_nav:
             self.memoire_nav.append(list(phrase_nav))
+            self.apprentissage_modifie = True
 
     def partager_avec(self, autre):
         """Diffuse les mots connus lors d'une rencontre entre deux groupes."""

@@ -32,7 +32,7 @@ def test_une_tribu_reutilise_le_meme_nom_pour_toutes_les_instances_de_plantes(mo
     tribu = monde.tribus[0]
     generations = []
 
-    def composer(capteur, references=None):
+    def composer(capteur, references=None, tribu=None):
         generations.append(references)
         return ["ka", "lo", "mi", "ra", "tu"]
 
@@ -52,7 +52,7 @@ def test_une_nouvelle_categorie_utilise_la_memoire_propre_de_la_tribu(monkeypatc
     tribu.enregistrer_memoire([0.1] * 8, ["an", "be", "ci", "do", "el"], [])
     captures = []
 
-    def composer(capteur, references=None):
+    def composer(capteur, references=None, tribu=None):
         captures.append(references)
         return ["fa", "gu", "hi", "jo", "ke"]
 
@@ -74,7 +74,7 @@ def test_un_kiklos_etranger_est_decrit_par_cinq_attributs_sensoriels(monkeypatch
     mots_attendus = ["ka", "lo", "mi", "ra", "tu"]
     captures = []
 
-    def composer(capteur, references=None):
+    def composer(capteur, references=None, tribu=None):
         captures.append((capteur, references))
         return mots_attendus
 
