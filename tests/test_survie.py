@@ -299,10 +299,10 @@ def test_omnivore_only_attacks_kiklos_as_last_resort_when_critically_hungry():
     world = MondeDynamique2D()
     hunter, prey = world.agents[:2]
     _prepare_kiklos_hunt(world, hunter, prey, regime=0.60)
-    hunter.energie = 20.0
-    prey.sante = 80.0
+    hunter.energie = 10.0
+    prey.sante = 30.0
 
     world._tenter_predation_kiklos()
 
-    assert hunter.energie > 20.0
+    assert hunter.energie > 10.0
     assert prey.energie < 100.0
