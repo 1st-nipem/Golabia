@@ -1663,8 +1663,27 @@ class MondeDynamique2D:
                         if self.position_libre(nouvelle_pos):
                             ag.pos = nouvelle_pos
                         else:
-                            ag.cible_chasse = None
-                            ag.mode = "EXPLORE"
+                            # Contourne un obstacle en choisissant le pas libre
+                            # qui rapproche le plus de la proie.
+                            alternatives = [
+                                ag.pos + direction * AGENT_STEP_SIZE
+                                for direction in DIRECTIONS.values()
+                            ]
+                            alternatives = [
+                                pos for pos in alternatives
+                                if (4.0 <= pos[0] <= WORLD_SIZE - 4.0
+                                    and 4.0 <= pos[1] <= WORLD_SIZE - 4.0
+                                    and self.position_libre(pos)
+                                    and _distance_sq(pos, cible_chasse.pos) < distance ** 2)
+                            ]
+                            if alternatives:
+                                ag.pos = min(
+                                    alternatives,
+                                    key=lambda pos: _distance_sq(pos, cible_chasse.pos),
+                                )
+                            else:
+                                ag.cible_chasse = None
+                                ag.mode = "EXPLORE"
             elif ag.mode == "RETOUR":
                 if ag.chemin_aller:
                     derniere_dir = ag.chemin_aller.pop()
