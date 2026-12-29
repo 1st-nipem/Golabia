@@ -62,6 +62,7 @@ class _BoundedList(list):
 
 
 NB_MEMOIRES_NAV_ENTRAINEMENT = 50
+DELAI_ECHANGE_VISUEL = 20
 
 
 def _selectionner_memoires_navigation(memoire):
@@ -452,6 +453,7 @@ class MondeDynamique2D:
         self.rumeurs = []
         self._priorite_recolte = {}
         self._metissages_tour = set()
+        self._dernier_echange_visuel = {}
         self.logs = _BoundedList(2000)
 
     @property
@@ -1127,10 +1129,17 @@ class MondeDynamique2D:
                         avant_b = sum(len(v) for v in tribu_b.lexique.values())
                         tribu_a.partager_avec(tribu_b)
                         tribu_b.partager_avec(tribu_a)
-                        # Les mots sont échangés en bloc ; les exemples visuels
-                        # circulent progressivement, un par contact et par sens.
-                        self._echanger_une_connaissance_visuelle(tribu_a, tribu_b)
-                        self._echanger_une_connaissance_visuelle(tribu_b, tribu_a)
+                        # Évite de vider les registres en quelques tours si les mêmes
+                        # individus restent côte à côte : un échange par paire/20 tours.
+                        paire_tribus = tuple(sorted((tribu_a.id, tribu_b.id)))
+                        dernier_echange = self._dernier_echange_visuel.get(
+                            paire_tribus, -DELAI_ECHANGE_VISUEL
+                        )
+                        if self.tour - dernier_echange >= DELAI_ECHANGE_VISUEL:
+                            echange_a = self._echanger_une_connaissance_visuelle(tribu_a, tribu_b)
+                            echange_b = self._echanger_une_connaissance_visuelle(tribu_b, tribu_a)
+                            if echange_a or echange_b:
+                                self._dernier_echange_visuel[paire_tribus] = self.tour
                         apres_a = sum(len(v) for v in tribu_a.lexique.values())
                         apres_b = sum(len(v) for v in tribu_b.lexique.values())
                         if apres_a > avant_a or apres_b > avant_b:
