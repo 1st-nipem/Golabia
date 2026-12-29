@@ -118,7 +118,10 @@ def _snapshot_observatoire(monde):
         }
     return {
         "tour": int(monde.tour),
-        "agents": monde.compter_kiklos_vivants(),
+        "agents": sum(
+            1 for agent in agents
+            if getattr(agent, "est_vivant", lambda: True)()
+        ),
         "tribus": len(monde.tribus),
         "plantes": len(monde.plantes),
         "faune": len(monde.faune.animaux),
@@ -757,7 +760,7 @@ def run_pygame():
                     morts_famine_tribu = getattr(tribu, "morts_famine", 0)
                     morts_naturels_tribu = getattr(tribu, "morts_naturels", 0)
                     morts_sante_tribu = getattr(tribu, "morts_sante", 0)
-                    total_morts = max(0, len(membres) - len(vivants))
+                    total_morts = max(0, len(membres_historiques) - len(vivants))
                     compte = (
                         f"{len(vivants)} / {len(membres)} / {total_morts} "
                         f"(nat:{morts_naturels_tribu}, faim:{morts_famine_tribu}, "
