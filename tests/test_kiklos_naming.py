@@ -1,6 +1,6 @@
 import numpy as np
 
-from src.monde import MondeDynamique2D
+from src.monde import MondeDynamique2D, _selectionner_memoires_navigation
 
 
 def test_les_kiklos_nomment_le_decor():
@@ -101,7 +101,7 @@ def test_un_kiklos_de_sa_propre_tribu_n_est_pas_nomme():
 
 
 def test_memoire_navigation_entrainee_utilise_50_derniers_exemples():
-    monde = MondeDynamique2D()
-    monde.memoire_nav = list(range(80))
+    memoire = list(range(80))
 
-    assert monde.memoire_nav[-50:] == list(range(30, 80))
+    assert _selectionner_memoires_navigation(memoire) == list(range(30, 80))
+    assert len(_selectionner_memoires_navigation(memoire)) == 50
