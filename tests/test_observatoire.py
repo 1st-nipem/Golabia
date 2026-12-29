@@ -11,7 +11,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
     monde = SimpleNamespace(
         tour=25,
         agents=agents,
-        tribus=[object(), object(), object()],
+        tribus=[SimpleNamespace(id=0, nom="Tribu 0", couleur=(130, 150, 180))],
         plantes=[object(), object()],
         faune=SimpleNamespace(animaux=[object()]),
         dictionnaire_objets={1: {}, 2: {}},
