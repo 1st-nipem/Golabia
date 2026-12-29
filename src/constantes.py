@@ -53,7 +53,7 @@ DEPLACEMENTS_BASE = {
     "rapide":   0.85,
 }
 
-SPECIAL_TOKENS = ["<PAD>", "BOS", "EOS", "HOME", "ALLER", "VOIR", "RETOUR"]
+SPECIAL_TOKENS = ["<PAD>", "BOS", "EOS", "HOME", "ALLER", "VOIR", "RETOUR", "EXPLORATION", "UNK"]
 DIR_TOKENS = list(DIRECTIONS.keys())
 TWO_LETTERS_LOW = [a + b for a in string.ascii_lowercase for b in string.ascii_lowercase]
 TWO_LETTERS_UP = [w.upper() for w in TWO_LETTERS_LOW]
