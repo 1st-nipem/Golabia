@@ -97,11 +97,31 @@ def randomiser_valeurs_creation(kind, values, rng=None):
 
 
 def _snapshot_observatoire(monde):
-    """Capture les indicateurs utiles à l'observatoire, sans modifier le monde."""
+    """Capture les indicateurs globaux et les séries propres à chaque tribu."""
     agents = list(monde.agents)
+    details_tribus = {}
+    for index, tribu in enumerate(monde.tribus):
+        tribu_id = getattr(tribu, "id", index)
+        membres_vivants = [
+            agent for agent in agents
+            if getattr(agent, "tribu_id", None) == tribu_id
+            and getattr(agent, "est_vivant", lambda: True)()
+        ]
+        lexique = getattr(tribu, "lexique", {})
+        nombre_mots = sum(len(entrees) for entrees in lexique.values())
+        details_tribus[str(tribu_id)] = {
+            "nom": getattr(tribu, "nom", f"Tribu {tribu_id}"),
+            "couleur": tuple(getattr(tribu, "couleur", (130, 150, 180))),
+            "population": len(membres_vivants),
+            "vocabulaire": nombre_mots,
+            "memoire": len(getattr(tribu, "memoire_visuelle", ())),
+        }
     return {
         "tour": int(monde.tour),
-        "agents": monde.compter_kiklos_vivants(),
+        "agents": sum(
+            1 for agent in agents
+            if getattr(agent, "est_vivant", lambda: True)()
+        ),
         "tribus": len(monde.tribus),
         "plantes": len(monde.plantes),
         "faune": len(monde.faune.animaux),
@@ -114,6 +134,7 @@ def _snapshot_observatoire(monde):
             if agents else 0.0
         ),
         "generation_max": max((int(agent.generation) for agent in agents), default=0),
+        "tribus_detail": details_tribus,
     }
 
 
@@ -187,6 +208,16 @@ def run_pygame():
     tribus_repliees = set()
     tribu_hitboxes = []
     kiklos_hitboxes = []
+    monde_resume_replie = True
+    monde_resume_hitbox = {"rect": None}
+    vocab_sections_repliees = {"individuel"}
+    vocab_sections_initialisees = set()
+    vocab_section_hitboxes = []
+    graph_hitboxes = []
+    graph_popup = None
+    graph_popup_filter = None
+    graph_popup_close_rect = None
+    graph_popup_filter_rects = []
     genealogie_hitboxes = []
     infos_sections_repliees = set()
     infos_hitboxes = {}
@@ -420,6 +451,9 @@ def run_pygame():
     def draw_panel(surface, x, y, width, height):
         tribu_hitboxes.clear()
         kiklos_hitboxes.clear()
+        vocab_section_hitboxes.clear()
+        graph_hitboxes.clear()
+        monde_resume_hitbox["rect"] = None
         parametres_hitboxes.clear()
         parametres_apply_hitbox["rect"] = None
         pygame.draw.rect(surface, PANEL_BG, (x, y, width, height))
@@ -449,6 +483,9 @@ def run_pygame():
         py = -scroll_precedent
         tribu_rows = []
         kiklos_rows = []
+        vocab_section_rows = []
+        graph_rows = []
+        monde_resume_row = None
 
         def stat_cell(cell_x, cell_y, cell_w, label, value):
             pygame.draw.rect(cst, (39, 47, 60), (cell_x, cell_y, cell_w, 36), border_radius=4)
@@ -457,34 +494,19 @@ def run_pygame():
             cst.blit(value_img, (cell_x + 7, cell_y + 18))
 
         if vue_panneau == "observatoire":
-            draw_text(cst, "ÉVOLUTION EN DIRECT", px, py, MUTED, small)
-            latest = historique_observatoire[-1] if historique_observatoire else _snapshot_observatoire(monde)
-            py += 26
-            stats = [
-                ("Kiklos", latest["agents"]),
-                ("Tribus", latest["tribus"]),
-                ("Plantes", latest["plantes"]),
-                ("Faune", latest["faune"]),
-                ("Objets appris", latest["objets_appris"]),
-                ("Éléments nommés", latest["elements_nommes"]),
-                ("Rumeurs actives", latest["rumeurs"]),
-                ("Découvertes Zero-Shot", latest["zero_shot"]),
-                ("Génération max.", latest["generation_max"]),
-                ("Énergie moyenne", f'{latest["energie_moyenne"]:.1f}'),
-            ]
-            for index, (label, value) in enumerate(stats):
-                col = index % 2
-                row = index // 2
-                stat_cell(px + col * ((width - 40) // 2), py + row * 43, (width - 44) // 2, label, value)
-            py += 5 * 43 + 10
-            draw_text(cst, "TENDANCES : POPULATION ET APPRENTISSAGE", px, py, MUTED, small)
+            draw_text(cst, "TENDANCES — CLIQUEZ SUR UN GRAPHIQUE", px, py, MUTED, small)
+            py += 25
 
-            def draw_series_chart(chart_rect, key, color, label):
-                pygame.draw.rect(cst, (35, 42, 54), chart_rect, border_radius=4)
+            def draw_series_chart(chart_rect, key, label, color):
+                pygame.draw.rect(cst, (35, 42, 54), chart_rect, border_radius=5)
+                pygame.draw.rect(cst, (75, 85, 101), chart_rect, 1, border_radius=5)
                 pygame.draw.line(cst, (75, 85, 101),
                                  (chart_rect.left + 8, chart_rect.bottom - 17),
                                  (chart_rect.right - 8, chart_rect.bottom - 17), 1)
-                values = [point[key] for point in historique_observatoire]
+                values = []
+                for snapshot in historique_observatoire:
+                    details = snapshot.get("tribus_detail", {})
+                    values.append(sum(float(item.get(key, 0)) for item in details.values()))
                 if len(values) >= 2:
                     maximum = max(1.0, float(max(values)))
                     points = []
@@ -492,24 +514,22 @@ def run_pygame():
                         cx_graph = chart_rect.left + 8 + index * (chart_rect.width - 16) / (len(values) - 1)
                         cy_graph = chart_rect.bottom - 17 - (float(value) / maximum) * (chart_rect.height - 30)
                         points.append((int(cx_graph), int(cy_graph)))
-                    if len(points) > 1:
-                        pygame.draw.lines(cst, color, False, points, 2)
+                    pygame.draw.lines(cst, color, False, points, 2)
                 draw_text(cst, f"{label} : {values[-1] if values else 0}",
                           chart_rect.left + 8, chart_rect.top + 5, TEXT, tiny)
+                draw_text(cst, "Ouvrir en grand ↗", chart_rect.right - 104,
+                          chart_rect.bottom - 17, MUTED, tiny)
 
-            chart_height = 76
-            draw_series_chart(
-                pygame.Rect(px, py + 22, width - 36, chart_height),
-                "agents", GREEN, "Kiklos"
+            chart_configs = (
+                ("population", "Kiklos vivants par tribu", GREEN),
+                ("vocabulaire", "Mots du lexique tribal", ORANGE),
+                ("memoire", "Observations en mémoire", BLUE),
             )
-            draw_series_chart(
-                pygame.Rect(px, py + 106, width - 36, chart_height),
-                "tribus", BLUE, "Tribus"
-            )
-            draw_series_chart(
-                pygame.Rect(px, py + 190, width - 36, chart_height),
-                "objets_appris", ORANGE, "Objets appris"
-            )
+            chart_height = 78
+            for index, (key, label, color) in enumerate(chart_configs):
+                rect = pygame.Rect(px, py + index * 88, width - 36, chart_height)
+                draw_series_chart(rect, key, label, color)
+                graph_rows.append((rect, key))
             events_y = py + 278
             pygame.draw.line(cst, (65, 74, 88), (px, events_y), (width - 18, events_y), 1)
             draw_text(cst, "ÉVÉNEMENTS RÉCENTS", px, events_y + 10, MUTED, small)
@@ -614,118 +634,120 @@ def run_pygame():
                 agent_vocabulaire = registre.get(selection[1])
             if agent_vocabulaire is None:
                 agent_vocabulaire = next((agent for agent in monde.agents if agent.est_vivant()), None)
-            draw_text(cst, "LEXIQUE INDIVIDUEL", px, py, MUTED, tiny)
-            py += 18
-            if agent_vocabulaire is None:
-                draw_text(cst, "Aucun Kiklos disponible.", px + 8, py, MUTED, tiny)
-                py += 17
-            else:
-                tribu_individu = next((t for t in monde.tribus if t.id == agent_vocabulaire.tribu_id), None)
-                nom_tribu = tribu_individu.nom if tribu_individu else "Sans tribu"
-                draw_text(cst, f"Kiklos {agent_vocabulaire.id + 1} · {nom_tribu}", px + 8, py, TEXT, tiny)
-                py += 16
-                draw_text(cst, "Cliquez un Kiklos sur la carte pour le consulter.", px + 8, py, MUTED, tiny)
-                py += 17
-                mots_personnels = [
-                    (categorie, attribut, entree)
-                    for categorie, entrees in agent_vocabulaire.lexique_personnel.items()
-                    for attribut, entree in entrees.items()
-                ]
-                if mots_personnels:
-                    for categorie, attribut, entree in sorted(mots_personnels, key=lambda item: (item[0], item[1])):
-                        mot = entree.get("mot", "?")
-                        origine = entree.get("origine", "appris")
-                        maitrise = float(entree.get("maitrise", 1.0))
-                        draw_text(cst, f"{categorie} · {attribut} = {mot}", px + 8, py, TEXT, tiny)
-                        py += 15
-                        draw_text(cst, f"Origine : {origine} · maîtrise : {maitrise:.0%}", px + 16, py, MUTED, tiny)
-                        py += 15
-                else:
-                    draw_text(cst, "Aucun mot appris personnellement.", px + 8, py, MUTED, tiny)
+
+            def dessiner_entete_vocabulaire(cle, libelle):
+                nonlocal py
+                rect = pygame.Rect(px, py, width - 42, 22)
+                pygame.draw.rect(cst, (39, 47, 60), rect, border_radius=4)
+                symbole = "▸" if cle in vocab_sections_repliees else "▾"
+                draw_text(cst, symbole, px + 6, py + 3, TEXT, tiny)
+                draw_text(cst, libelle, px + 23, py + 3, TEXT, tiny)
+                vocab_section_rows.append((rect, cle))
+                py += 27
+                return cle not in vocab_sections_repliees
+
+            if dessiner_entete_vocabulaire("individuel", "LEXIQUE INDIVIDUEL"):
+                if agent_vocabulaire is None:
+                    draw_text(cst, "Aucun Kiklos disponible.", px + 8, py, MUTED, tiny)
                     py += 17
-                noms_connus = getattr(agent_vocabulaire, "noms_kiklos_connus", {})
-                draw_text(cst, f"Noms de Kiklos étrangers connus : {len(noms_connus)}", px + 8, py, MUTED, tiny)
-                py += 17
-                for identifiant, nom in sorted(noms_connus.items()):
-                    draw_text(cst, f"Kiklos {identifiant + 1} : {nom}", px + 16, py, MUTED, tiny)
-                    py += 15
-            py += 8
-            categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
-            draw_text(cst, "LEXIQUE GLOBAL", px, py, MUTED, tiny)
-            py += 18
-            mots_globaux = []
-            for category in categories:
-                for attribute, word in monde.lexique_emergent.get(category, {}).items():
-                    mots_globaux.append((str(attribute), str(word)))
-            if mots_globaux:
-                for attribute, word in sorted(mots_globaux):
-                    draw_text(cst, f"{attribute} = {word}", px + 8, py, TEXT, tiny)
-                    py += 16
-            else:
-                draw_text(cst, "Aucun mot global.", px + 8, py, MUTED, tiny)
-                py += 16
-            py += 8
-            for tribu in monde.tribus:
-                pygame.draw.circle(cst, tribu.couleur, (px + 5, py + 5), 4)
-                draw_text(cst, f"{tribu.nom} (G{tribu.generation})", px + 14, py, TEXT, tiny)
-                py += 18
-                draw_text(cst, f"Mémoire : {len(tribu.memoire_visuelle)} observations · {len(tribu.memoire_nav)} trajets", px + 8, py, MUTED, tiny)
-                py += 17
-                mots_tribu = []
-                for category, entries in tribu.lexique_partage.items():
-                    for attribute, word in entries.items():
-                        mots_tribu.append((str(category), str(attribute), str(word)))
-                if mots_tribu:
-                    for category, attribute, word in sorted(mots_tribu):
-                        draw_text(cst, f"{category} · {attribute} = {word}", px + 8, py, MUTED, tiny)
-                        py += 16
                 else:
-                    draw_text(cst, "Lexique vide.", px + 8, py, MUTED, tiny)
+                    tribu_individu = next((t for t in monde.tribus if t.id == agent_vocabulaire.tribu_id), None)
+                    nom_tribu = tribu_individu.nom if tribu_individu else "Sans tribu"
+                    draw_text(cst, f"Kiklos {agent_vocabulaire.id + 1} · {nom_tribu}", px + 8, py, TEXT, tiny)
                     py += 16
-                py += 6
+                    mots_personnels = [
+                        (categorie, attribut, entree)
+                        for categorie, entrees in agent_vocabulaire.lexique_personnel.items()
+                        for attribut, entree in entrees.items()
+                    ]
+                    if mots_personnels:
+                        for categorie, attribut, entree in sorted(mots_personnels, key=lambda item: (item[0], item[1])):
+                            mot = entree.get("mot", "?")
+                            origine = entree.get("origine", "appris")
+                            maitrise = float(entree.get("maitrise", 1.0))
+                            draw_text(cst, f"{categorie} · {attribut} = {mot}", px + 8, py, TEXT, tiny)
+                            py += 15
+                            draw_text(cst, f"Origine : {origine} · maîtrise : {maitrise:.0%}", px + 16, py, MUTED, tiny)
+                            py += 15
+                    else:
+                        draw_text(cst, "Aucun mot appris personnellement.", px + 8, py, MUTED, tiny)
+                        py += 17
+                    descriptions = getattr(agent_vocabulaire, "noms_kiklos_connus", {})
+                    draw_text(cst, f"Kiklos étrangers décrits : {len(descriptions)}", px + 8, py, MUTED, tiny)
+                    py += 17
+                    for identifiant, description in sorted(descriptions.items()):
+                        draw_text(cst, f"K{identifiant + 1} : {description}", px + 16, py, MUTED, tiny)
+                        py += 15
+                py += 7
+
+            for tribu in monde.tribus:
+                cle_section = f"tribu:{tribu.id}"
+                if cle_section not in vocab_sections_initialisees:
+                    vocab_sections_repliees.add(cle_section)
+                    vocab_sections_initialisees.add(cle_section)
+                libelle = f"{tribu.nom} · génération {tribu.generation}"
+                if dessiner_entete_vocabulaire(cle_section, libelle):
+                    draw_text(cst, f"Mémoire : {len(tribu.memoire_visuelle)} observations · {len(tribu.memoire_nav)} trajets",
+                              px + 8, py, MUTED, tiny)
+                    py += 17
+                    mots_tribu = [
+                        (str(category), str(attribute), str(word))
+                        for category, entries in tribu.lexique_partage.items()
+                        for attribute, word in entries.items()
+                    ]
+                    if mots_tribu:
+                        for category, attribute, word in sorted(mots_tribu):
+                            draw_text(cst, f"{category} · {attribute} = {word}", px + 8, py, MUTED, tiny)
+                            py += 16
+                    else:
+                        draw_text(cst, "Lexique vide.", px + 8, py, MUTED, tiny)
+                        py += 16
+                    py += 6
         else:
-            draw_text(cst, "MONDE", px, py, MUTED, small)
-            py += 24
-            stats = [
-                ("Tour", monde.tour),
-                ("Carte", f"{WORLD_SIZE:g} × {WORLD_SIZE:g}"),
-                ("Kiklos vivants", monde.compter_kiklos_vivants()),
-                ("Kiklos créés", monde.compter_kiklos_total()),
-                ("Morts naturels", getattr(monde, "morts_naturels", 0)),
-                ("Morts de faim", getattr(monde, "morts_famine", 0)),
-                ("Morts (santé = 0)", getattr(monde, "morts_sante", 0)),
-                ("Générations", max((agent.generation for agent in monde.agents), default=0)),
-                ("Objets", len(monde.objets)),
-                ("Plantes", len(monde.plantes)),
-                ("Faune", len(monde.faune.animaux)),
-                ("Tribus", len(monde.tribus)),
-                ("Objets appris", len(monde.dictionnaire_objets)),
-                ("Éléments nommés", len(getattr(monde, "dictionnaire_elements", {}))),
-                ("Rumeurs", len(monde.rumeurs)),
-                ("Découvertes Zero-Shot", monde.nb_zero_shot),
-                ("Luminosité", f"{monde.luminosite():.2f}"),
-            ]
-            for label, value in stats:
-                draw_text(cst, label, px, py, MUTED, small)
-                value_img = cached_render(small, str(value), True, TEXT)
-                cst.blit(value_img, (width - 22 - value_img.get_width(), py))
-                py += 24
-            py += 8
-            pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
-            py += 10
+            monde_resume_row = pygame.Rect(px, py, width - 42, 22)
+            pygame.draw.rect(cst, (39, 47, 60), monde_resume_row, border_radius=4)
+            draw_text(cst, "▸" if monde_resume_replie else "▾", px + 6, py + 3, TEXT, tiny)
+            draw_text(cst, "MONDE", px + 24, py + 3, TEXT, small)
+            py += 27
+            if not monde_resume_replie:
+                stats = [
+                    ("Tour", monde.tour),
+                    ("Carte", f"{WORLD_SIZE:g} × {WORLD_SIZE:g}"),
+                    ("Kiklos vivants", monde.compter_kiklos_vivants()),
+                    ("Kiklos créés", monde.compter_kiklos_total()),
+                    ("Morts naturels", getattr(monde, "morts_naturels", 0)),
+                    ("Morts de faim", getattr(monde, "morts_famine", 0)),
+                    ("Morts (santé = 0)", getattr(monde, "morts_sante", 0)),
+                    ("Générations", max((agent.generation for agent in monde.agents), default=0)),
+                    ("Objets", len(monde.objets)),
+                    ("Plantes", len(monde.plantes)),
+                    ("Faune", len(monde.faune.animaux)),
+                    ("Tribus", len(monde.tribus)),
+                    ("Objets appris", len(monde.dictionnaire_objets)),
+                    ("Éléments nommés", len(getattr(monde, "dictionnaire_elements", {}))),
+                    ("Rumeurs", len(monde.rumeurs)),
+                    ("Découvertes Zero-Shot", monde.nb_zero_shot),
+                    ("Luminosité", f"{monde.luminosite():.2f}"),
+                ]
+                for label, value in stats:
+                    draw_text(cst, label, px, py, MUTED, small)
+                    value_img = cached_render(small, str(value), True, TEXT)
+                    cst.blit(value_img, (width - 22 - value_img.get_width(), py))
+                    py += 24
+                py += 8
+                pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
+                py += 10
             draw_text(cst, "KIKLOS PAR TRIBU", px, py, MUTED, small)
             py += 22
             registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
             for tribu in _tribus_triees_par_population(monde):
                 membres_historiques = getattr(tribu, "membres_historiques", tribu.membres)
                 membres = sorted(
-                    (registre[agent_id] for agent_id in membres_historiques if agent_id in registre),
+                    (registre[agent_id] for agent_id in membres_historiques
+                     if agent_id in registre and registre[agent_id].est_vivant()),
                     key=lambda agent: agent.id,
                 )
-                vivants = [
-                    agent for agent in monde.agents
-                    if agent.est_vivant() and agent.tribu_id == tribu.id
-                ]
+                vivants = membres
                 repli = tribu.id in tribus_repliees
                 row_rect = pygame.Rect(px, py, width - 42, 22)
                 tribu_visible = py + 22 >= 0 and py <= ch
@@ -738,9 +760,9 @@ def run_pygame():
                     morts_famine_tribu = getattr(tribu, "morts_famine", 0)
                     morts_naturels_tribu = getattr(tribu, "morts_naturels", 0)
                     morts_sante_tribu = getattr(tribu, "morts_sante", 0)
-                    total_morts = max(0, len(membres) - len(vivants))
+                    total_morts = max(0, len(membres_historiques) - len(vivants))
                     compte = (
-                        f"{len(vivants)} / {len(membres)} / {total_morts} "
+                        f"{len(vivants)} / {len(membres_historiques)} / {total_morts} "
                         f"(nat:{morts_naturels_tribu}, faim:{morts_famine_tribu}, "
                         f"santé:{morts_sante_tribu})"
                     )
@@ -753,14 +775,11 @@ def run_pygame():
                     ligne_debut = py
                     kiklos_visible = ligne_debut + 49 >= 0 and ligne_debut <= ch
                     if kiklos_visible:
-                        vivant = agent.est_vivant()
-                        color = agent.couleur_lignee if vivant else MUTED
-                        pygame.draw.circle(cst, color, (px + 7, py + 6), 4)
-                        etat = agent.mode if vivant else "MORT"
+                        pygame.draw.circle(cst, agent.couleur_lignee, (px + 7, py + 6), 4)
                         ligne_kiklos = pygame.Rect(px, py - 2, width - 42, 17)
                         kiklos_rows.append((ligne_kiklos, agent.id))
-                        draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {etat}",
-                                  px + 17, py, TEXT if vivant else MUTED, tiny)
+                        draw_text(cst, f"Kiklos {agent.id + 1} · G{agent.generation} · {agent.mode}",
+                                  px + 17, py, TEXT, tiny)
                         emo = agent.emotions
                         emotional_line = f"Conf. {emo.confiance:.2f} Cur. {emo.curiosite:.2f} Calme {emo.calme:.2f} Soc. {emo.sociabilite:.2f}"
                         draw_text(cst, emotional_line, px + 17, py + 15, MUTED, tiny)
@@ -801,6 +820,26 @@ def run_pygame():
             ).clip(zone_visible)
             if rect_ecran.width > 0 and rect_ecran.height > 0:
                 tribu_hitboxes.append((rect_ecran, tribu_id))
+        for row_rect, cle_section in vocab_section_rows:
+            rect_ecran = pygame.Rect(
+                x + row_rect.x, content_top + row_rect.y + scroll_precedent - scroll,
+                row_rect.width, row_rect.height,
+            ).clip(zone_visible)
+            if rect_ecran.width > 0 and rect_ecran.height > 0:
+                vocab_section_hitboxes.append((rect_ecran, cle_section))
+        for row_rect, graph_key in graph_rows:
+            rect_ecran = pygame.Rect(
+                x + row_rect.x, content_top + row_rect.y + scroll_precedent - scroll,
+                row_rect.width, row_rect.height,
+            ).clip(zone_visible)
+            if rect_ecran.width > 0 and rect_ecran.height > 0:
+                graph_hitboxes.append((rect_ecran, graph_key))
+        if monde_resume_row is not None:
+            monde_resume_hitbox["rect"] = pygame.Rect(
+                x + monde_resume_row.x,
+                content_top + monde_resume_row.y + scroll_precedent - scroll,
+                monde_resume_row.width, monde_resume_row.height,
+            ).clip(zone_visible)
         for row_rect, agent_id in kiklos_rows:
             rect_ecran = pygame.Rect(
                 x + row_rect.x, content_top + row_rect.y + scroll_precedent - scroll,
@@ -814,6 +853,110 @@ def run_pygame():
             surface.blit(cst, (x, content_top))
         dessiner_scrollbar(surface, x, width, content_top, ch, max_scroll)
         surface.set_clip(old_clip)
+
+    def draw_graph_popup(surface):
+        """Affiche en grand la tendance sélectionnée et son filtre par tribu."""
+        nonlocal graph_popup_close_rect, graph_popup_filter_rects
+        graph_popup_close_rect = None
+        graph_popup_filter_rects = []
+        if graph_popup is None:
+            return
+
+        largeur, hauteur = surface.get_size()
+        voile = pygame.Surface((largeur, hauteur), pygame.SRCALPHA)
+        voile.fill((5, 8, 14, 205))
+        surface.blit(voile, (0, 0))
+        popup_w = min(900, largeur - 48)
+        popup_h = min(620, hauteur - 80)
+        popup = pygame.Rect(0, 0, popup_w, popup_h)
+        popup.center = (largeur // 2, hauteur // 2)
+        pygame.draw.rect(surface, (29, 35, 46), popup, border_radius=10)
+        pygame.draw.rect(surface, (105, 121, 145), popup, 2, border_radius=10)
+
+        labels = {
+            "population": "Évolution de la population par tribu",
+            "vocabulaire": "Évolution du vocabulaire tribal",
+            "memoire": "Évolution de la mémoire visuelle tribale",
+        }
+        draw_text(surface, labels.get(graph_popup, "Tendance"), popup.x + 22,
+                  popup.y + 18, TEXT, title_font)
+        graph_popup_close_rect = pygame.Rect(popup.right - 42, popup.y + 12, 28, 28)
+        pygame.draw.rect(surface, (72, 82, 98), graph_popup_close_rect, border_radius=5)
+        close_img = cached_render(small, "×", True, TEXT)
+        surface.blit(close_img, (graph_popup_close_rect.centerx - close_img.get_width() // 2,
+                                 graph_popup_close_rect.centery - close_img.get_height() // 2))
+
+        filter_y = popup.y + 62
+        filtres = [(None, "Toutes")]
+        filtres.extend((tribu.id, tribu.nom) for tribu in monde.tribus)
+        fx = popup.x + 22
+        for identifiant, libelle in filtres:
+            image = cached_render(tiny, libelle, True, TEXT)
+            rect = pygame.Rect(fx, filter_y, max(64, image.get_width() + 18), 27)
+            active = graph_popup_filter == identifiant
+            pygame.draw.rect(surface, BLUE if active else (48, 58, 73), rect, border_radius=5)
+            surface.blit(image, (rect.centerx - image.get_width() // 2,
+                                 rect.centery - image.get_height() // 2))
+            graph_popup_filter_rects.append((rect, identifiant))
+            fx = rect.right + 7
+            if fx > popup.right - 90:
+                filter_y += 33
+                fx = popup.x + 22
+
+        graph_rect = pygame.Rect(
+            popup.x + 55, filter_y + 48, popup.width - 90,
+            popup.bottom - (filter_y + 48) - 70,
+        )
+        pygame.draw.rect(surface, (35, 42, 54), graph_rect, border_radius=5)
+        for index in range(5):
+            gy = graph_rect.bottom - 24 - index * (graph_rect.height - 44) / 4
+            pygame.draw.line(surface, (63, 73, 89),
+                             (graph_rect.left + 8, int(gy)),
+                             (graph_rect.right - 8, int(gy)), 1)
+
+        historique = list(historique_observatoire)
+        tribus_a_tracer = [
+            tribu for tribu in monde.tribus
+            if graph_popup_filter is None or tribu.id == graph_popup_filter
+        ]
+        valeurs = []
+        for tribu in tribus_a_tracer:
+            serie = []
+            for snapshot in historique:
+                detail = snapshot.get("tribus_detail", {}).get(str(tribu.id), {})
+                serie.append(float(detail.get(graph_popup, 0)))
+            valeurs.append((tribu, serie))
+        maximum = max((max(serie, default=0.0) for _, serie in valeurs), default=0.0)
+        maximum = max(1.0, maximum)
+        for tribu, serie in valeurs:
+            if len(serie) < 2:
+                continue
+            points = []
+            for index, valeur in enumerate(serie):
+                cx = graph_rect.left + 12 + index * (graph_rect.width - 24) / (len(serie) - 1)
+                cy = graph_rect.bottom - 24 - (valeur / maximum) * (graph_rect.height - 44)
+                points.append((int(cx), int(cy)))
+            pygame.draw.lines(surface, tribu.couleur, False, points, 3)
+            for point in points[::max(1, len(points) // 20)]:
+                pygame.draw.circle(surface, tribu.couleur, point, 3)
+
+        if not historique:
+            draw_text(surface, "Pas encore de données historiques.", graph_rect.x + 12,
+                      graph_rect.centery, MUTED, small)
+        else:
+            draw_text(surface, f"Tour {historique[0]['tour']}", graph_rect.left,
+                      graph_rect.bottom + 12, MUTED, tiny)
+            draw_text(surface, f"Tour {historique[-1]['tour']}", graph_rect.right - 70,
+                      graph_rect.bottom + 12, MUTED, tiny)
+        draw_text(surface, f"Maximum observé : {maximum:.0f}", graph_rect.left,
+                  graph_rect.top - 19, MUTED, tiny)
+        if graph_popup_filter is None:
+            legende = " · ".join(tribu.nom for tribu in tribus_a_tracer)
+            if legende:
+                draw_text(surface, legende[:110], popup.x + 22, popup.bottom - 27, MUTED, tiny)
+        elif not valeurs or not valeurs[0][1]:
+            draw_text(surface, "Aucune donnée pour cette tribu.", graph_rect.x + 12,
+                      graph_rect.centery, MUTED, small)
 
     def nom_decor(cle):
         entree = monde.dictionnaire_elements.get(cle)
@@ -917,7 +1060,7 @@ def run_pygame():
                 ("Sociabilité (gène)", f"{agent.genome.get('sociabilite'):.2f}"),
                 ("Agressivité", f"{agent.genome.get('agressivite'):.2f}"),
                 ("Tempérament", "agressif" if agent.genome.get("agressivite") >= 0.60 else "pacifique"),
-                ("Noms étrangers", ", ".join(sorted(agent.noms_kiklos_connus.values())) or "aucun"),
+                ("Descriptions étrangères", ", ".join(sorted(agent.noms_kiklos_connus.values())) or "aucune"),
                 ("Altruisme", f"{agent.genome.get('altruisme'):.2f}"),
                 ("Cohésion tribale", f"{agent.genome.get('cohesion_tribu'):.2f}"),
                 ("Mémoire", f"{agent.genome.get('memoire'):.2f}"),
@@ -1425,6 +1568,7 @@ def run_pygame():
             draw_text(screen, "Cancel", creation_buttons["cancel"].x + 27, by + 8, TEXT, tiny)
             draw_text(screen, "Random", creation_buttons["random"].x + 27, by + 8, TEXT, tiny)
             draw_text(screen, "Create", creation_buttons["create"].x + 36, by + 8, TEXT, tiny)
+        draw_graph_popup(screen)
         pygame.display.flip()
 
     while running:
@@ -1460,12 +1604,27 @@ def run_pygame():
                 elif event.key == pygame.K_ESCAPE:
                     context_menu = None
                     creation_dialog = None
+                    graph_popup = None
+                    graph_popup_filter = None
                 elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
                     speed = min(8.0, speed * 2)
                 elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                     speed = max(0.25, speed / 2)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
+                    if graph_popup is not None:
+                        if graph_popup_close_rect and graph_popup_close_rect.collidepoint(event.pos):
+                            graph_popup = None
+                            graph_popup_filter = None
+                        else:
+                            filtre = next(
+                                (identifiant for rect, identifiant in graph_popup_filter_rects
+                                 if rect.collidepoint(event.pos)),
+                                "__aucun__",
+                            )
+                            if filtre != "__aucun__":
+                                graph_popup_filter = filtre
+                        continue
                     if creation_dialog:
                         if creation_buttons.get("cancel") and creation_buttons["cancel"].collidepoint(event.pos):
                             creation_dialog = None
@@ -1615,6 +1774,32 @@ def run_pygame():
                         infos_onglet = onglet_infos_clique
                         infos_scroll = 0
                         continue
+                    if vue_panneau == "observatoire":
+                        graph_clique = next(
+                            (cle for rect, cle in graph_hitboxes if rect.collidepoint(event.pos)),
+                            None,
+                        )
+                        if graph_clique:
+                            graph_popup = graph_clique
+                            graph_popup_filter = None
+                            continue
+                    if vue_panneau == "monde" and monde_resume_hitbox.get("rect") \
+                            and monde_resume_hitbox["rect"].collidepoint(event.pos):
+                        monde_resume_replie = not monde_resume_replie
+                        scroll_panneau["monde"] = 0
+                        continue
+                    if vue_panneau == "vocabulaire":
+                        section_cliquee = next(
+                            (cle for rect, cle in vocab_section_hitboxes if rect.collidepoint(event.pos)),
+                            None,
+                        )
+                        if section_cliquee:
+                            if section_cliquee in vocab_sections_repliees:
+                                vocab_sections_repliees.remove(section_cliquee)
+                            else:
+                                vocab_sections_repliees.add(section_cliquee)
+                            scroll_panneau["vocabulaire"] = 0
+                            continue
                     if infos_scroll_buttons.get("up") and infos_scroll_buttons["up"].collidepoint(event.pos):
                         infos_scroll = max(0, infos_scroll - 90)
                         continue
@@ -1663,6 +1848,11 @@ def run_pygame():
                         selection = None
                         selected_id = None
                         tribus_repliees.clear()
+                        vocab_sections_repliees = {"individuel"}
+                        vocab_sections_initialisees.clear()
+                        monde_resume_replie = True
+                        graph_popup = None
+                        graph_popup_filter = None
                         status_message = "Paramètres appliqués — nouveau monde initialisé"
                     elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
                         defiler(-45)
@@ -1697,6 +1887,11 @@ def run_pygame():
                             creation_dialog = None
                             scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
                             tribus_repliees.clear()
+                            vocab_sections_repliees = {"individuel"}
+                            vocab_sections_initialisees.clear()
+                            monde_resume_replie = True
+                            graph_popup = None
+                            graph_popup_filter = None
                     elif rects["slower"].collidepoint(event.pos):
                         speed = max(0.25, speed / 2)
                     elif rects["faster"].collidepoint(event.pos):
@@ -1724,6 +1919,8 @@ def run_pygame():
                     ratio = (event.pos[1] - thumb.height / 2 - track.y) / max(1, track.height - thumb.height)
                     scroll_panneau[vue_panneau] = max(0, min(int(ratio * max_scroll), max_scroll))
             elif event.type == pygame.MOUSEWHEEL:
+                if graph_popup is not None:
+                    continue
                 if creation_dialog:
                     max_scroll = max(0, len(creation_dialog["values"]) * 42 - (640 - 116))
                     creation_dialog["scroll"] = max(

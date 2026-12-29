@@ -11,7 +11,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
     monde = SimpleNamespace(
         tour=25,
         agents=agents,
-        tribus=[object(), object(), object()],
+        tribus=[SimpleNamespace(id=0, nom="Tribu 0", couleur=(130, 150, 180))],
         plantes=[object(), object()],
         faune=SimpleNamespace(animaux=[object()]),
         dictionnaire_objets={1: {}, 2: {}},
@@ -25,7 +25,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
     assert snapshot == {
         "tour": 25,
         "agents": 2,
-        "tribus": 3,
+        "tribus": 1,
         "plantes": 2,
         "faune": 1,
         "objets_appris": 2,
@@ -34,6 +34,15 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
         "zero_shot": 7,
         "energie_moyenne": 70.0,
         "generation_max": 4,
+        "tribus_detail": {
+            "0": {
+                "nom": "Tribu 0",
+                "couleur": (130, 150, 180),
+                "population": 0,
+                "vocabulaire": 0,
+                "memoire": 0,
+            }
+        },
     }
 
 
@@ -79,3 +88,35 @@ def test_tribus_sont_triees_par_population_vivante_decroissante():
     )
 
     assert [tribu.id for tribu in _tribus_triees_par_population(monde)] == [1, 2, 3]
+
+
+
+def test_snapshot_observatoire_stocke_les_series_par_tribu():
+    agent = SimpleNamespace(
+        energie=72.0, generation=3, tribu_id=4,
+        est_vivant=lambda: True,
+    )
+    tribu = SimpleNamespace(
+        id=4, nom="Kavelo", couleur=(20, 120, 220),
+        lexique={"forme": {"rond": "ka"}, "couleur": {"bleu": "lo"}},
+        memoire_visuelle=[1, 2, 3],
+    )
+    monde = SimpleNamespace(
+        tour=301,
+        agents=[agent],
+        tribus=[tribu],
+        plantes=[],
+        faune=SimpleNamespace(animaux=[]),
+        dictionnaire_objets={},
+        dictionnaire_elements={},
+        rumeurs=[],
+        nb_zero_shot=0,
+        compter_kiklos_vivants=lambda: 1,
+    )
+
+    detail = _snapshot_observatoire(monde)["tribus_detail"]["4"]
+
+    assert detail["nom"] == "Kavelo"
+    assert detail["population"] == 1
+    assert detail["vocabulaire"] == 2
+    assert detail["memoire"] == 3

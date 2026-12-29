@@ -61,6 +61,14 @@ class _BoundedList(list):
         return self
 
 
+NB_MEMOIRES_NAV_ENTRAINEMENT = 50
+
+
+def _selectionner_memoires_navigation(memoire):
+    """Transmet au cerveau les 50 trajets les plus récents, sans tronquer la mémoire."""
+    return list(memoire[-NB_MEMOIRES_NAV_ENTRAINEMENT:])
+
+
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
@@ -448,9 +456,6 @@ class MondeDynamique2D:
         self.dictionnaire_elements = {}
         self._decor_nomme_tour = False
         self.prototypes_sensoriels = _BoundedList(256)
-        self.lexique_emergent = {
-            "forme": {}, "couleur": {}, "taille": {}, "mouvement": {}, "deplacement": {}
-        }
         self.memoire_visuelle = _BoundedList(256)
         self.memoire_nav = _BoundedList(128)
         self.logs = _BoundedList(2000)
@@ -1255,22 +1260,70 @@ class MondeDynamique2D:
                 ):
                     agent.tribus_reconnues.add(tribu.id)
 
-    def _nommer_kiklos_etranger(self, observateur, cible):
-        """Attribue un nom culturel stable à un Kiklos d'une autre tribu."""
-        if observateur.tribu_id is None or cible.tribu_id is None or observateur.tribu_id == cible.tribu_id:
-            return None
-        nom = observateur.noms_kiklos_connus.get(cible.id)
-        tribu = self._tribu_par_id(observateur.tribu_id)
-        if nom is None and tribu is not None:
-            nom = tribu.noms_individus.get(cible.id)
-            if nom is None:
-                nom = Tribu.generer_nom()
-                tribu.noms_individus[cible.id] = nom
-            observateur.noms_kiklos_connus[cible.id] = nom
-            self.logs.append(
-                f"[T{self.tour}] {tribu.nom} nomme le Kiklos étranger K{cible.id + 1} : {nom}"
+    def _capteur_kiklos(self, cible):
+        """Construit une signature sensorielle 8D comparable à celle du décor."""
+        genome = cible.genome
+        trajectoire = getattr(cible, "trajectoire_visuelle", ())
+        mouvement = 0.0
+        deplacement = 0.0
+        if len(trajectoire) >= 2:
+            delta = np.asarray(trajectoire[-1], dtype=np.float32) - np.asarray(
+                trajectoire[-2], dtype=np.float32
             )
-        return nom
+            distance = float(np.linalg.norm(delta))
+            mouvement = float(np.clip(distance / max(1.0, AGENT_STEP_SIZE * 2.0), 0.0, 1.0))
+            if distance > 1e-6:
+                angle = math.atan2(float(delta[1]), float(delta[0]))
+                deplacement = (angle + math.pi) / (2.0 * math.pi)
+        forme = (
+            (genome.nombre_sommets - 3) / 13.0,
+            (genome.courbure_signee + 1.0) / 2.0,
+        )
+        couleur = [canal / 255.0 for canal in cible.couleur_lignee]
+        return self._capteur_element(
+            couleur, genome.get("taille"), mouv=mouvement,
+            depl=deplacement, forme=forme,
+        )
+
+    def _nommer_kiklos_etranger(self, observateur, cible):
+        """Décrit un Kiklos étranger avec les cinq mêmes attributs sensoriels que le décor."""
+        if (observateur.tribu_id is None or cible.tribu_id is None
+                or observateur.tribu_id == cible.tribu_id):
+            return None
+        description = observateur.noms_kiklos_connus.get(cible.id)
+        tribu = self._tribu_par_id(observateur.tribu_id)
+        if description is None and tribu is not None:
+            capteur = self._capteur_kiklos(cible)
+            description = tribu.noms_individus.get(cible.id)
+            if description is None:
+                references = [
+                    {"capteur": connu, "mots": mots}
+                    for connu, mots in tribu.memoire_visuelle
+                ]
+                mots = self.composer_phrase_5_mots(capteur, references=references)
+                description = " ".join(mots)
+                tribu.noms_individus[cible.id] = description
+                self.logs.append(
+                    f"[T{self.tour}] {tribu.nom} décrit le Kiklos K{cible.id + 1} : {description}"
+                )
+            else:
+                mots = description.split()
+            categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+            attributs = (
+                f"{cible.genome.nombre_sommets}sommets/{cible.genome.courbure_signee:+.2f}",
+                "/".join(str(c) for c in cible.couleur_lignee),
+                f"{cible.genome.get('taille'):.2f}",
+                f"{capteur[6]:.2f}",
+                f"{capteur[7]:.2f}",
+            )
+            for categorie, attribut, mot in zip(categories, attributs, mots):
+                tribu.apprendre(categorie, attribut, mot)
+            self.enregistrer_apprentissage(
+                mots, capteur, [], agent=observateur, attributs=attributs,
+                origine="rencontre intertribale",
+            )
+            observateur.noms_kiklos_connus[cible.id] = description
+        return description
 
     def _resoudre_rencontres_agressives(self):
         self._assurer_grilles_a_jour()
@@ -1589,11 +1642,6 @@ class MondeDynamique2D:
                                     "capteur": capteur_vec,
                                     "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                 }
-                                self.lexique_emergent["forme"][f_n] = mots_valides[0]
-                                self.lexique_emergent["couleur"][c_n] = mots_valides[1]
-                                self.lexique_emergent["taille"][t_n] = mots_valides[2]
-                                self.lexique_emergent["mouvement"][m_n] = mots_valides[3]
-                                self.lexique_emergent["deplacement"][d_n] = mots_valides[4]
                                 tribu_locale = self._tribu_par_id(ag.tribu_id)
                                 if tribu_locale:
                                     for categorie, attribut, mot in zip(
@@ -1831,7 +1879,7 @@ class MondeDynamique2D:
                 self.cerveau,
                 self.optimizer,
                 self.memoire_visuelle,
-                self.memoire_nav[-14:],
+                _selectionner_memoires_navigation(self.memoire_nav),
                 epochs=25,
             )
         if self.tour % 10 == 0:
