@@ -980,6 +980,7 @@ def run_pygame():
         if agent is None:
             return py
         enfants_par_parent = getattr(monde, "enfants_par_parent", {})
+        zone_visible = surface.get_clip()
 
         vus = {agent.id}
         niveaux_ascendants = []
@@ -1042,9 +1043,10 @@ def run_pygame():
                     pygame.draw.circle(surface, (90, 96, 108), (int(cx), int(y_noeud)), rayon, 1)
                 if identifiant == agent.id:
                     pygame.draw.circle(surface, (30, 34, 44), (int(cx), int(y_noeud)), rayon + 3, 2)
-                genealogie_hitboxes.append(
-                    (pygame.Rect(int(cx) - 8, int(y_noeud) - 8, 16, 16), identifiant)
-                )
+                if zone_visible.collidepoint(int(cx), int(y_noeud)):
+                    genealogie_hitboxes.append(
+                        (pygame.Rect(int(cx) - 8, int(y_noeud) - 8, 16, 16), identifiant)
+                    )
                 couche_positions[identifiant] = (cx, y_noeud)
                 if espacement >= 24:
                     etiquette = cached_render(tiny, f"K{identifiant + 1}", True, TEXT)
@@ -1617,7 +1619,7 @@ def run_pygame():
                         infos_scroll = max(0, infos_scroll - 90)
                         continue
                     if infos_scroll_buttons.get("down") and infos_scroll_buttons["down"].collidepoint(event.pos):
-                        infos_scroll = min(max(0, infos_content_height - (height - BOTTOM_HEIGHT - 68)), infos_scroll + 90)
+                        infos_scroll = min(max(0, infos_content_height - (height - BOTTOM_HEIGHT - 106)), infos_scroll + 90)
                         continue
                     noeud_genealogique = next(
                         (ident for rect, ident in genealogie_hitboxes if rect.collidepoint(event.pos)),
