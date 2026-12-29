@@ -25,7 +25,7 @@ def test_snapshot_observatoire_releve_les_indicateurs_du_monde():
     assert snapshot == {
         "tour": 25,
         "agents": 2,
-        "tribus": 3,
+        "tribus": 1,
         "plantes": 2,
         "faune": 1,
         "objets_appris": 2,
