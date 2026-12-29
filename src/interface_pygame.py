@@ -851,6 +851,110 @@ def run_pygame():
         dessiner_scrollbar(surface, x, width, content_top, ch, max_scroll)
         surface.set_clip(old_clip)
 
+    def draw_graph_popup(surface):
+        """Affiche en grand la tendance sélectionnée et son filtre par tribu."""
+        nonlocal graph_popup_close_rect, graph_popup_filter_rects
+        graph_popup_close_rect = None
+        graph_popup_filter_rects = []
+        if graph_popup is None:
+            return
+
+        largeur, hauteur = surface.get_size()
+        voile = pygame.Surface((largeur, hauteur), pygame.SRCALPHA)
+        voile.fill((5, 8, 14, 205))
+        surface.blit(voile, (0, 0))
+        popup_w = min(900, largeur - 48)
+        popup_h = min(620, hauteur - 80)
+        popup = pygame.Rect(0, 0, popup_w, popup_h)
+        popup.center = (largeur // 2, hauteur // 2)
+        pygame.draw.rect(surface, (29, 35, 46), popup, border_radius=10)
+        pygame.draw.rect(surface, (105, 121, 145), popup, 2, border_radius=10)
+
+        labels = {
+            "population": "Évolution de la population par tribu",
+            "vocabulaire": "Évolution du vocabulaire tribal",
+            "memoire": "Évolution de la mémoire visuelle tribale",
+        }
+        draw_text(surface, labels.get(graph_popup, "Tendance"), popup.x + 22,
+                  popup.y + 18, TEXT, title_font)
+        graph_popup_close_rect = pygame.Rect(popup.right - 42, popup.y + 12, 28, 28)
+        pygame.draw.rect(surface, (72, 82, 98), graph_popup_close_rect, border_radius=5)
+        close_img = cached_render(small, "×", True, TEXT)
+        surface.blit(close_img, (graph_popup_close_rect.centerx - close_img.get_width() // 2,
+                                 graph_popup_close_rect.centery - close_img.get_height() // 2))
+
+        filter_y = popup.y + 62
+        filtres = [(None, "Toutes")]
+        filtres.extend((tribu.id, tribu.nom) for tribu in monde.tribus)
+        fx = popup.x + 22
+        for identifiant, libelle in filtres:
+            image = cached_render(tiny, libelle, True, TEXT)
+            rect = pygame.Rect(fx, filter_y, max(64, image.get_width() + 18), 27)
+            active = graph_popup_filter == identifiant
+            pygame.draw.rect(surface, BLUE if active else (48, 58, 73), rect, border_radius=5)
+            surface.blit(image, (rect.centerx - image.get_width() // 2,
+                                 rect.centery - image.get_height() // 2))
+            graph_popup_filter_rects.append((rect, identifiant))
+            fx = rect.right + 7
+            if fx > popup.right - 90:
+                filter_y += 33
+                fx = popup.x + 22
+
+        graph_rect = pygame.Rect(
+            popup.x + 55, filter_y + 48, popup.width - 90,
+            popup.bottom - (filter_y + 48) - 70,
+        )
+        pygame.draw.rect(surface, (35, 42, 54), graph_rect, border_radius=5)
+        for index in range(5):
+            gy = graph_rect.bottom - 24 - index * (graph_rect.height - 44) / 4
+            pygame.draw.line(surface, (63, 73, 89),
+                             (graph_rect.left + 8, int(gy)),
+                             (graph_rect.right - 8, int(gy)), 1)
+
+        historique = list(historique_observatoire)
+        tribus_a_tracer = [
+            tribu for tribu in monde.tribus
+            if graph_popup_filter is None or tribu.id == graph_popup_filter
+        ]
+        valeurs = []
+        for tribu in tribus_a_tracer:
+            serie = []
+            for snapshot in historique:
+                detail = snapshot.get("tribus_detail", {}).get(str(tribu.id), {})
+                serie.append(float(detail.get(graph_popup, 0)))
+            valeurs.append((tribu, serie))
+        maximum = max((max(serie, default=0.0) for _, serie in valeurs), default=0.0)
+        maximum = max(1.0, maximum)
+        for tribu, serie in valeurs:
+            if len(serie) < 2:
+                continue
+            points = []
+            for index, valeur in enumerate(serie):
+                cx = graph_rect.left + 12 + index * (graph_rect.width - 24) / (len(serie) - 1)
+                cy = graph_rect.bottom - 24 - (valeur / maximum) * (graph_rect.height - 44)
+                points.append((int(cx), int(cy)))
+            pygame.draw.lines(surface, tribu.couleur, False, points, 3)
+            for point in points[::max(1, len(points) // 20)]:
+                pygame.draw.circle(surface, tribu.couleur, point, 3)
+
+        if not historique:
+            draw_text(surface, "Pas encore de données historiques.", graph_rect.x + 12,
+                      graph_rect.centery, MUTED, small)
+        else:
+            draw_text(surface, f"Tour {historique[0]['tour']}", graph_rect.left,
+                      graph_rect.bottom + 12, MUTED, tiny)
+            draw_text(surface, f"Tour {historique[-1]['tour']}", graph_rect.right - 70,
+                      graph_rect.bottom + 12, MUTED, tiny)
+        draw_text(surface, f"Maximum observé : {maximum:.0f}", graph_rect.left,
+                  graph_rect.top - 19, MUTED, tiny)
+        if graph_popup_filter is None:
+            legende = " · ".join(tribu.nom for tribu in tribus_a_tracer)
+            if legende:
+                draw_text(surface, legende[:110], popup.x + 22, popup.bottom - 27, MUTED, tiny)
+        elif not valeurs or not valeurs[0][1]:
+            draw_text(surface, "Aucune donnée pour cette tribu.", graph_rect.x + 12,
+                      graph_rect.centery, MUTED, small)
+
     def nom_decor(cle):
         entree = monde.dictionnaire_elements.get(cle)
         return " ".join(entree["mots"]) if entree else None
@@ -1461,6 +1565,7 @@ def run_pygame():
             draw_text(screen, "Cancel", creation_buttons["cancel"].x + 27, by + 8, TEXT, tiny)
             draw_text(screen, "Random", creation_buttons["random"].x + 27, by + 8, TEXT, tiny)
             draw_text(screen, "Create", creation_buttons["create"].x + 36, by + 8, TEXT, tiny)
+        draw_graph_popup(screen)
         pygame.display.flip()
 
     while running:
@@ -1496,12 +1601,27 @@ def run_pygame():
                 elif event.key == pygame.K_ESCAPE:
                     context_menu = None
                     creation_dialog = None
+                    graph_popup = None
+                    graph_popup_filter = None
                 elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
                     speed = min(8.0, speed * 2)
                 elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                     speed = max(0.25, speed / 2)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
+                    if graph_popup is not None:
+                        if graph_popup_close_rect and graph_popup_close_rect.collidepoint(event.pos):
+                            graph_popup = None
+                            graph_popup_filter = None
+                        else:
+                            filtre = next(
+                                (identifiant for rect, identifiant in graph_popup_filter_rects
+                                 if rect.collidepoint(event.pos)),
+                                "__aucun__",
+                            )
+                            if filtre != "__aucun__":
+                                graph_popup_filter = filtre
+                        continue
                     if creation_dialog:
                         if creation_buttons.get("cancel") and creation_buttons["cancel"].collidepoint(event.pos):
                             creation_dialog = None
@@ -1651,6 +1771,32 @@ def run_pygame():
                         infos_onglet = onglet_infos_clique
                         infos_scroll = 0
                         continue
+                    if vue_panneau == "observatoire":
+                        graph_clique = next(
+                            (cle for rect, cle in graph_hitboxes if rect.collidepoint(event.pos)),
+                            None,
+                        )
+                        if graph_clique:
+                            graph_popup = graph_clique
+                            graph_popup_filter = None
+                            continue
+                    if vue_panneau == "monde" and monde_resume_hitbox.get("rect") \
+                            and monde_resume_hitbox["rect"].collidepoint(event.pos):
+                        monde_resume_replie = not monde_resume_replie
+                        scroll_panneau["monde"] = 0
+                        continue
+                    if vue_panneau == "vocabulaire":
+                        section_cliquee = next(
+                            (cle for rect, cle in vocab_section_hitboxes if rect.collidepoint(event.pos)),
+                            None,
+                        )
+                        if section_cliquee:
+                            if section_cliquee in vocab_sections_repliees:
+                                vocab_sections_repliees.remove(section_cliquee)
+                            else:
+                                vocab_sections_repliees.add(section_cliquee)
+                            scroll_panneau["vocabulaire"] = 0
+                            continue
                     if infos_scroll_buttons.get("up") and infos_scroll_buttons["up"].collidepoint(event.pos):
                         infos_scroll = max(0, infos_scroll - 90)
                         continue
@@ -1699,6 +1845,11 @@ def run_pygame():
                         selection = None
                         selected_id = None
                         tribus_repliees.clear()
+                        vocab_sections_repliees = {"individuel"}
+                        vocab_sections_initialisees.clear()
+                        monde_resume_replie = True
+                        graph_popup = None
+                        graph_popup_filter = None
                         status_message = "Paramètres appliqués — nouveau monde initialisé"
                     elif scrollbar_rects.get("up") and scrollbar_rects["up"].collidepoint(event.pos):
                         defiler(-45)
@@ -1733,6 +1884,11 @@ def run_pygame():
                             creation_dialog = None
                             scroll_panneau = {"monde": 0, "observatoire": 0, "infos": 0, "vocabulaire": 0}
                             tribus_repliees.clear()
+                            vocab_sections_repliees = {"individuel"}
+                            vocab_sections_initialisees.clear()
+                            monde_resume_replie = True
+                            graph_popup = None
+                            graph_popup_filter = None
                     elif rects["slower"].collidepoint(event.pos):
                         speed = max(0.25, speed / 2)
                     elif rects["faster"].collidepoint(event.pos):
@@ -1760,6 +1916,8 @@ def run_pygame():
                     ratio = (event.pos[1] - thumb.height / 2 - track.y) / max(1, track.height - thumb.height)
                     scroll_panneau[vue_panneau] = max(0, min(int(ratio * max_scroll), max_scroll))
             elif event.type == pygame.MOUSEWHEEL:
+                if graph_popup is not None:
+                    continue
                 if creation_dialog:
                     max_scroll = max(0, len(creation_dialog["values"]) * 42 - (640 - 116))
                     creation_dialog["scroll"] = max(
