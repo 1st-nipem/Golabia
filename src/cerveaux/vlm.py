@@ -71,6 +71,18 @@ class VisionLanguageBrain(nn.Module):
                 return None, meilleure_p
         return mots_predits, sum(confs) / len(confs)
 
+
+def _token_id(token):
+    """Convertit un token en ID ; les tokens inconnus deviennent UNK."""
+    return TOKEN_TO_ID.get(token, TOKEN_TO_ID["UNK"])
+
+
+def _encoder_phrase_navigation(phrase, max_len):
+    """Encode une séquence de navigation sans interrompre l'entraînement."""
+    ids = [_token_id(token) for token in phrase[:max_len]]
+    ids += [TOKEN_TO_ID["<PAD>"]] * (max_len - len(ids))
+    return ids
+
 def entrainer_vlm(model, optimizer, paires_visuelles, phrases_nav, epochs=8):
     """Entraîne le VLM sur des mini-fenêtres préconverties une seule fois."""
     if not paires_visuelles and not phrases_nav:
@@ -87,7 +99,7 @@ def entrainer_vlm(model, optimizer, paires_visuelles, phrases_nav, epochs=8):
         )
         seq_batch = [
             [TOKEN_TO_ID["BOS"]]
-            + [TOKEN_TO_ID[m] for m in mots]
+            + [_token_id(m) for m in mots]
             + [TOKEN_TO_ID["EOS"]]
             for _, mots in paires_visuelles
         ]
@@ -97,8 +109,7 @@ def entrainer_vlm(model, optimizer, paires_visuelles, phrases_nav, epochs=8):
         max_len = min(model.max_len, max(len(phrase) for phrase in phrases_nav))
         batch_n = []
         for phrase in phrases_nav:
-            ids = [TOKEN_TO_ID[token] for token in phrase[:max_len]]
-            ids += [TOKEN_TO_ID["<PAD>"]] * (max_len - len(ids))
+            ids = _encoder_phrase_navigation(phrase, max_len)
             batch_n.append(ids)
         data_n = torch.tensor(batch_n, dtype=torch.long)
 
