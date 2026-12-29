@@ -850,17 +850,12 @@ def run_pygame():
             if not obj:
                 return []
             f_n, c_n, t_n, m_n, d_n = obj["attributs"]
-            appris = monde.dictionnaire_objets.get(ident)
             rows = [
                 ("Type", "objet"), ("Identifiant", ident),
                 ("Forme", f_n), ("Couleur", c_n), ("Taille", t_n),
                 ("Mouvement", m_n), ("Déplacement", d_n),
                 ("Position", f"({float(obj['pos'][0]):.0f}, {float(obj['pos'][1]):.0f})"),
-                ("Nom émergent", " ".join(appris["mots"]) if appris else "non nommé"),
             ]
-            rumeur = next((r for r in monde.rumeurs if r["obj_id"] == ident), None)
-            if rumeur:
-                rows.append(("Rumeur", " ".join(rumeur["mots"])))
             return rows
         if type_e == "kiklos":
             registre = getattr(monde, "registre_agents", {a.id: a for a in monde.agents})
