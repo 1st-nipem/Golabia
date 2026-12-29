@@ -236,3 +236,73 @@ def test_kiklos_without_40_energy_capacity_do_not_reserve_a_plant():
     assert plant.id not in world._priorite_recolte
     assert world.recolter_plante(first, plant) == 0.0
     assert plant.energie == 50.0
+
+
+
+def _prepare_kiklos_hunt(world, hunter, prey, distance=2.0, regime=0.95):
+    hunter.pos = np.asarray(HOME_POS, dtype=np.float32)
+    prey.pos = np.asarray(HOME_POS, dtype=np.float32) + np.asarray([distance, 0.0], dtype=np.float32)
+    hunter.tribu_id = "tribu-chasse"
+    prey.tribu_id = "tribu-proie"
+    hunter.energie = 20.0
+    hunter.genome.genes["regime_alimentaire"] = regime
+    hunter.genome.genes["agressivite"] = 0.1
+    hunter.genome.genes["force"] = 1.0
+    hunter.genome.genes["taille"] = 1.0
+    prey.genome.genes["defense"] = 0.0
+    prey.genome.genes["vitesse_max"] = 0.0
+    world.agents = [hunter, prey]
+    world.faune.animaux = []
+    world.grille_agents.reconstruire(world.agents)
+    world.grille_faune.reconstruire([])
+
+
+def test_starving_carnivore_hunts_foreign_kiklos_and_gains_energy():
+    world = MondeDynamique2D()
+    hunter, prey = world.agents[:2]
+    _prepare_kiklos_hunt(world, hunter, prey)
+
+    energy_before = hunter.energie
+    world._tenter_predation_kiklos()
+
+    assert hunter.energie > energy_before
+    assert prey.energie < 100.0
+    assert hunter.cooldown_chasse > 0
+    assert hunter.cooldown_combat == 0
+
+
+def test_carnivore_pursues_foreign_kiklos_outside_contact_range():
+    world = MondeDynamique2D()
+    hunter, prey = world.agents[:2]
+    _prepare_kiklos_hunt(world, hunter, prey, distance=30.0)
+
+    world._tenter_predation_kiklos()
+
+    assert hunter.mode == "CHASSE"
+    assert hunter.cible_chasse == ("kiklos", prey.id)
+
+
+def test_carnivore_never_hunts_its_own_tribe():
+    world = MondeDynamique2D()
+    hunter, ally = world.agents[:2]
+    _prepare_kiklos_hunt(world, hunter, ally)
+    ally.tribu_id = hunter.tribu_id
+
+    world._tenter_predation_kiklos()
+
+    assert hunter.energie == 20.0
+    assert ally.energie == 100.0
+    assert hunter.cible_chasse is None
+
+
+def test_omnivore_only_attacks_kiklos_as_last_resort_when_critically_hungry():
+    world = MondeDynamique2D()
+    hunter, prey = world.agents[:2]
+    _prepare_kiklos_hunt(world, hunter, prey, regime=0.60)
+    hunter.energie = 20.0
+    prey.sante = 80.0
+
+    world._tenter_predation_kiklos()
+
+    assert hunter.energie > 20.0
+    assert prey.energie < 100.0
