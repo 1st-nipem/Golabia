@@ -350,9 +350,14 @@ def run_pygame():
         for cle, (moins, plus, minimum, maximum, pas) in hitboxes.get("champs", {}).items():
             if moins.collidepoint(event.pos):
                 ecran_demarrage[cle] = max(minimum, int(ecran_demarrage[cle]) - pas)
+                if cle == "nb_tribus":
+                    ecran_demarrage["carnivores"] = min(
+                        ecran_demarrage["carnivores"], ecran_demarrage["nb_tribus"]
+                    )
                 return
             if plus.collidepoint(event.pos):
-                ecran_demarrage[cle] = min(maximum, int(ecran_demarrage[cle]) + pas)
+                limite = min(maximum, ecran_demarrage["nb_tribus"]) if cle == "carnivores" else maximum
+                ecran_demarrage[cle] = min(limite, int(ecran_demarrage[cle]) + pas)
                 return
         for nom, case in hitboxes.get("zones", {}).items():
             if case.collidepoint(event.pos):
