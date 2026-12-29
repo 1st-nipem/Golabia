@@ -73,7 +73,9 @@ class Agent:
         rgb = colorsys.hsv_to_rgb(hue, 0.68, 0.90)
         self.couleur_lignee = couleur_lignee or tuple(int(channel * 255) for channel in rgb)
         self.cooldown_reproduction = 0
-        self.cooldown_predation = 0
+        self.cooldown_combat = 0
+        self.cooldown_chasse = 0
+        self.cible_chasse = None
         self.tribu_id = None
         self.home_pos = HOME_POS.copy()
         self.home_radius = HOME_RADIUS
@@ -1262,18 +1264,18 @@ class MondeDynamique2D:
 
     def _resoudre_rencontres_agressives(self):
         self._assurer_grilles_a_jour()
-        """Les Kiklos agressifs attaquent les individus rencontrés, quelle que soit l'espèce."""
-        attaques = set()
+        """Les agressions sociales restent indépendantes de la chasse alimentaire."""
         for attaquant in self.agents:
-            if not attaquant.est_vivant() or attaquant.cooldown_predation > 0:
+            if not attaquant.est_vivant():
+                continue
+            if attaquant.cooldown_combat > 0:
+                attaquant.cooldown_combat -= 1
                 continue
             agressivite = attaquant.genome.get("agressivite")
             if agressivite < 0.60 or random.random() > agressivite:
                 continue
             cibles = []
             for cible in self.grille_agents.proches(attaquant.pos, 5.0):
-                # La cohésion de tribu est une règle absolue : aucun Kiklos
-                # ne peut attaquer un membre de son propre groupe.
                 if (cible is attaquant or not cible.est_vivant()
                         or cible.tribu_id == attaquant.tribu_id):
                     continue
@@ -1287,10 +1289,6 @@ class MondeDynamique2D:
             cible, type_cible = min(
                 cibles, key=lambda item: _distance_sq(item[0].pos, attaquant.pos)
             )
-            cle = (attaquant.id, type_cible, cible.id)
-            if cle in attaques:
-                continue
-            attaques.add(cle)
             puissance = attaquant.genome.get("force") * (0.5 + attaquant.genome.get("taille"))
             if type_cible == "kiklos":
                 defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
@@ -1299,79 +1297,112 @@ class MondeDynamique2D:
                     cible.sante = max(0.0, cible.sante - degats * (1.0 - 0.45 * cible.genome.get("defense")))
                     cible.energie = max(0.0, cible.energie - 2.0)
                     cible.emotions.calme = max(0.0, cible.emotions.calme - 0.10)
-                self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque K{cible.id + 1}")
             else:
                 cible.sante = max(0.0, cible.sante - (4.0 + 8.0 * agressivite))
                 cible.energie = max(0.0, cible.energie - 1.5)
-                self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque {cible.espece} {cible.id}")
-            attaquant.cooldown_predation = 12
+            self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque {('K' + str(cible.id + 1)) if type_cible == 'kiklos' else cible.espece}")
+            attaquant.cooldown_combat = 12
 
     def _tenter_predation_kiklos(self):
+        """Chasse alimentaire différenciée, avec poursuite et délai indépendant du combat."""
         self._assurer_grilles_a_jour()
-        """La faim déclenche des attaques coûteuses contre les proies et rivaux."""
         for chasseur in self.agents:
             if not chasseur.est_vivant():
                 continue
-            if chasseur.cooldown_predation > 0:
-                chasseur.cooldown_predation -= 1
-            if (chasseur.cooldown_predation > 0
-                    or chasseur.energie > SEUIL_FAMINE_PREDATION
-                    or chasseur.genome.get("regime_alimentaire") < 0.25
-                    or chasseur.genome.get("agressivite") < 0.78 - 0.30 * chasseur.genome.get("regime_alimentaire")):
+            if chasseur.cooldown_chasse > 0:
+                chasseur.cooldown_chasse -= 1
+
+            regime = chasseur.genome.get("regime_alimentaire")
+            carnivore = regime >= SEUIL_REGIME_CARNIVORE
+            omnivore = 0.25 <= regime < SEUIL_REGIME_CARNIVORE
+            if not (carnivore or omnivore):
+                chasseur.cible_chasse = None
+                if chasseur.mode == "CHASSE":
+                    chasseur.mode = "EXPLORE"
+                continue
+
+            # Les carnivores déclenchent une chasse opportuniste dès la faim forte.
+            # Les omnivores attendent une famine plus avancée et restent sélectifs.
+            seuil_faim = SEUIL_FAMINE_PREDATION if carnivore else 28.0
+            if chasseur.energie > seuil_faim or chasseur.cooldown_chasse > 0:
+                if chasseur.mode == "CHASSE" and chasseur.energie > seuil_faim:
+                    chasseur.cible_chasse = None
+                    chasseur.mode = "EXPLORE"
                 continue
 
             puissance = chasseur.genome.get("force") * chasseur.genome.get("taille")
-            proies_animales = [
-                animal for animal in self.grille_faune.proches(chasseur.pos, 5.0)
-                if not animal.carnivore
-                and animal.energie > 0.0 and animal.sante > 0.0
-                and _distance_sq(animal.pos, chasseur.pos) <= 25.0
-            ]
-            if proies_animales:
-                proie = min(proies_animales, key=lambda animal: animal.energie)
-                defense_proie = proie.fuite + proie.vitesse * BONUS_DEFENSE_COMBAT
-                if puissance > defense_proie:
-                    self.faune.retirer(proie)
-                    self.grille_faune.supprimer(proie)
-                    gain = min(25.0, proie.valeur_nutritive * proie.taille * GAIN_ENERGIE_PREDATION)
-                    chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
-                    self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} chasse {proie.espece}")
+            rayon = min(90.0, WORLD_SIZE * 0.25)
+            candidats = []
+
+            # Carnivore : tout animal et tout Kiklos étranger sont des proies.
+            # Omnivore : priorité aux herbivores ; Kiklos seulement en famine critique
+            # et s'ils sont déjà affaiblis.
+            for animal in self.grille_faune.proches(chasseur.pos, rayon):
+                if animal.sante <= 0.0 or animal.energie <= 0.0:
+                    continue
+                if omnivore and animal.carnivore:
+                    continue
+                defense = animal.fuite + animal.vitesse * BONUS_DEFENSE_COMBAT
+                if puissance > defense:
+                    candidats.append(("animal", animal, _distance_sq(animal.pos, chasseur.pos)))
+            for cible in self.grille_agents.proches(chasseur.pos, rayon):
+                if (cible is chasseur or not cible.est_vivant()
+                        or cible.tribu_id == chasseur.tribu_id):
+                    continue
+                if omnivore and (chasseur.energie > 15.0 or cible.sante > 35.0):
+                    continue
+                defense = cible.genome.get("defense") + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
+                if puissance > defense:
+                    candidats.append(("kiklos", cible, _distance_sq(cible.pos, chasseur.pos)))
+
+            # Écarte les cibles inaccessibles en privilégiant la proie la plus proche.
+            cible_actuelle = chasseur.cible_chasse
+            cible = None
+            if cible_actuelle:
+                type_cible, identifiant = cible_actuelle
+                if type_cible == "animal":
+                    cible = next((a for a in self.faune.animaux if a.id == identifiant and a.sante > 0.0), None)
                 else:
-                    chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
-                    chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
-                    self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} échoue à chasser {proie.espece}")
-                chasseur.cooldown_predation = 30
+                    cible = next((a for a in self.agents if a.id == identifiant and a.est_vivant()
+                                  and a.tribu_id != chasseur.tribu_id), None)
+                if cible is None:
+                    chasseur.cible_chasse = None
+
+            if cible is None and candidats:
+                type_cible, cible, _ = min(candidats, key=lambda item: item[2])
+                chasseur.cible_chasse = (type_cible, cible.id)
+
+            if cible is None:
+                if chasseur.mode == "CHASSE":
+                    chasseur.mode = "EXPLORE"
+                chasseur.cible_chasse = None
                 continue
 
-            cibles = [
-                cible for cible in self.grille_agents.proches(chasseur.pos, 5.0)
-                if cible is not chasseur and cible.est_vivant()
-                and cible.tribu_id != chasseur.tribu_id
-                and _distance_sq(cible.pos, chasseur.pos) <= 25.0
-            ]
-            if not cibles:
+            distance_sq = _distance_sq(cible.pos, chasseur.pos)
+            if distance_sq > 25.0:
+                chasseur.mode = "CHASSE"
                 continue
-            # La prédation de Kiklos est réservée aux individus d'autres tribus.
-            cible = min(cibles, key=lambda autre: autre.energie + autre.sante)
 
-            defense = (
-                cible.genome.get("defense")
-                + cible.genome.get("vitesse_max") * BONUS_DEFENSE_COMBAT
-            )
-            if puissance > defense:
-                degats = 9.0 * cible.genome.get("taille") * (1.0 - 0.55 * cible.genome.get("defense"))
-                cible.sante = max(0.0, cible.sante - degats)
-                transfert = min(cible.energie, 12.0 * cible.genome.get("taille"))
-                cible.energie -= transfert
-                chasseur.energie = min(ENERGIE_MAX, chasseur.energie + transfert * GAIN_ENERGIE_PREDATION)
-                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} attaque le kiklos {cible.id + 1} (prédation)")
+            type_cible = chasseur.cible_chasse[0]
+            if type_cible == "animal":
+                self.faune.retirer(cible)
+                self.grille_faune.supprimer(cible)
+                gain = min(45.0, cible.valeur_nutritive * cible.taille * GAIN_ENERGIE_PREDATION * (1.8 if carnivore else 1.0))
+                chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
+                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} chasse {cible.espece} (+{gain:.1f})")
             else:
-                chasseur.energie = max(0.0, chasseur.energie - COUT_ATTAQUE_RATEE)
-                chasseur.sante = max(0.0, chasseur.sante - DEGATS_ATTAQUE_RATEE)
-                cible.sante = max(0.0, cible.sante - 1.0)
-                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} échoue à attaquer le kiklos {cible.id + 1}")
-            cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
-            chasseur.cooldown_predation = 45
+                transfert = min(cible.energie, 30.0 * cible.genome.get("taille"))
+                cible.energie = max(0.0, cible.energie - transfert)
+                degats = 12.0 * cible.genome.get("taille") * (1.0 - 0.45 * cible.genome.get("defense"))
+                cible.sante = max(0.0, cible.sante - degats)
+                gain = transfert * (0.65 if carnivore else 0.40)
+                chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
+                cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
+                self.logs.append(f"[T{self.tour}] Kiklos {chasseur.id + 1} chasse le Kiklos {cible.id + 1} (+{gain:.1f})")
+
+            chasseur.cible_chasse = None
+            chasseur.mode = "EXPLORE"
+            chasseur.cooldown_chasse = 18 if carnivore else 32
 
     def _capteur_element(self, couleur_rgb, taille_norm, mouv=0.0, depl=0.0, forme=(0.5, 0.5)):
         """Capteur synthétique 8D pour un élément du décor (même code sensoriel que les objets)."""
@@ -1609,7 +1640,51 @@ class MondeDynamique2D:
                                 ag.mode = "EXPLORE"
                         else:
                             continue
-            if ag.mode == "RETOUR":
+            if ag.mode == "CHASSE":
+                cible_chasse = None
+                if ag.cible_chasse:
+                    type_cible, identifiant = ag.cible_chasse
+                    if type_cible == "animal":
+                        cible_chasse = next((a for a in self.faune.animaux
+                                             if a.id == identifiant and a.sante > 0.0), None)
+                    else:
+                        cible_chasse = next((a for a in self.agents
+                                             if a.id == identifiant and a.est_vivant()
+                                             and a.tribu_id != ag.tribu_id), None)
+                if cible_chasse is None:
+                    ag.cible_chasse = None
+                    ag.mode = "EXPLORE"
+                else:
+                    vecteur = np.asarray(cible_chasse.pos, dtype=np.float32) - ag.pos
+                    distance = math.hypot(float(vecteur[0]), float(vecteur[1]))
+                    if distance > 1e-6:
+                        pas = min(AGENT_STEP_SIZE, distance)
+                        nouvelle_pos = np.clip(ag.pos + vecteur / distance * pas, 4.0, WORLD_SIZE - 4.0)
+                        if self.position_libre(nouvelle_pos):
+                            ag.pos = nouvelle_pos
+                        else:
+                            # Contourne un obstacle en choisissant le pas libre
+                            # qui rapproche le plus de la proie.
+                            alternatives = [
+                                ag.pos + direction * AGENT_STEP_SIZE
+                                for direction in DIRECTIONS.values()
+                            ]
+                            alternatives = [
+                                pos for pos in alternatives
+                                if (4.0 <= pos[0] <= WORLD_SIZE - 4.0
+                                    and 4.0 <= pos[1] <= WORLD_SIZE - 4.0
+                                    and self.position_libre(pos)
+                                    and _distance_sq(pos, cible_chasse.pos) < distance ** 2)
+                            ]
+                            if alternatives:
+                                ag.pos = min(
+                                    alternatives,
+                                    key=lambda pos: _distance_sq(pos, cible_chasse.pos),
+                                )
+                            else:
+                                ag.cible_chasse = None
+                                ag.mode = "EXPLORE"
+            elif ag.mode == "RETOUR":
                 if ag.chemin_aller:
                     derniere_dir = ag.chemin_aller.pop()
                     pas = DIRECTIONS[INVERSE_DIR[derniere_dir]] * AGENT_STEP_SIZE
