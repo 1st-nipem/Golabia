@@ -92,6 +92,19 @@ tests/                                  # Tests unitaires et d'intégration
 .github/workflows/build-exe.yml         # Build Windows (PyInstaller)
 ```
 
+## Profilage des performances
+
+Le moteur intègre un profilage léger, désactivé par défaut. Pour l'activer, définissez la variable d'environnement `GOLABIA_PROFILE=1` avant le lancement. Un rapport est affiché dans la console toutes les 100 étapes du monde, avec le temps moyen et maximal des principaux traitements, dont l'entraînement VLM par tribu. La catégorie `agents_et_traitements_non_detailles` représente le temps restant, notamment le traitement individuel des Kiklos.
+
+Sous Windows PowerShell :
+
+```powershell
+$env:GOLABIA_PROFILE="1"
+python main.py
+```
+
+Pour désactiver le profilage, fermez le terminal ou exécutez `Remove-Item Env:GOLABIA_PROFILE`. Le profilage ne modifie pas les décisions de la simulation ; il ajoute uniquement des mesures de temps.
+
 ## Tests
 
 La suite de tests dans `tests/` couvre la génétique, la flore, la survie, la reproduction, la faune et les tribus, le nommage par les Kiklos et l'observatoire.
