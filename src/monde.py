@@ -61,6 +61,14 @@ class _BoundedList(list):
         return self
 
 
+NB_MEMOIRES_NAV_ENTRAINEMENT = 50
+
+
+def _selectionner_memoires_navigation(memoire):
+    """Transmet au cerveau les 50 trajets les plus récents, sans tronquer la mémoire."""
+    return list(memoire[-NB_MEMOIRES_NAV_ENTRAINEMENT:])
+
+
 class Agent:
     def __init__(self, agent_id, genome=None, pos=None, generation=0, parents=(), couleur_lignee=None):
         self.id = agent_id
@@ -1871,7 +1879,7 @@ class MondeDynamique2D:
                 self.cerveau,
                 self.optimizer,
                 self.memoire_visuelle,
-                self.memoire_nav[-50:],
+                _selectionner_memoires_navigation(self.memoire_nav),
                 epochs=25,
             )
         if self.tour % 10 == 0:
