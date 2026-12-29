@@ -445,3 +445,20 @@ def test_starving_carnivore_loses_health():
     predator.mettre_a_jour(world)
     assert predator.energie < 25.0
     assert predator.sante < health_before
+
+
+
+def test_dead_and_empty_tribes_do_not_count_toward_live_tribe_limit():
+    world = MondeDynamique2D()
+    for tribu_id in range(1, 25):
+        world.tribus.append(Tribu(tribu_id))
+
+    assert len(world.tribus) == 25
+    assert world.compter_tribus_vivantes() == 1
+
+
+def test_a_tribe_with_no_living_members_is_not_counted():
+    world = MondeDynamique2D()
+    world.agents[0].sante = 0.0
+
+    assert world.compter_tribus_vivantes() == 0
