@@ -1266,7 +1266,10 @@ class MondeDynamique2D:
         self._assurer_grilles_a_jour()
         """Les agressions sociales restent indépendantes de la chasse alimentaire."""
         for attaquant in self.agents:
-            if not attaquant.est_vivant() or attaquant.cooldown_combat > 0:
+            if not attaquant.est_vivant():
+                continue
+            if attaquant.cooldown_combat > 0:
+                attaquant.cooldown_combat -= 1
                 continue
             agressivite = attaquant.genome.get("agressivite")
             if agressivite < 0.60 or random.random() > agressivite:
