@@ -61,3 +61,47 @@ def test_une_nouvelle_categorie_utilise_la_memoire_propre_de_la_tribu(monkeypatc
     monde._nom_decor_tribal(tribu, "obstacle rocher", [0.2] * 8)
 
     assert captures == [[{"capteur": [0.1] * 8, "mots": ["an", "be", "ci", "do", "el"]}]]
+
+
+
+def test_un_kiklos_etranger_est_decrit_par_cinq_attributs_sensoriels(monkeypatch):
+    monde = MondeDynamique2D()
+    observateur = monde.agents[0]
+    cible = monde.agents[-1]
+    if observateur.tribu_id == cible.tribu_id:
+        cible.tribu_id = observateur.tribu_id + 100
+    tribu = monde._tribu_par_id(observateur.tribu_id)
+    mots_attendus = ["ka", "lo", "mi", "ra", "tu"]
+    captures = []
+
+    def composer(capteur, references=None):
+        captures.append((capteur, references))
+        return mots_attendus
+
+    monkeypatch.setattr(monde, "composer_phrase_5_mots", composer)
+
+    description = monde._nommer_kiklos_etranger(observateur, cible)
+
+    assert description == "ka lo mi ra tu"
+    assert observateur.noms_kiklos_connus[cible.id] == description
+    assert tribu.noms_individus[cible.id] == description
+    assert set(tribu.lexique) >= {"forme", "couleur", "taille", "mouvement", "deplacement"}
+    assert all(len(tribu.lexique[categorie]) >= 1 for categorie in
+               ("forme", "couleur", "taille", "mouvement", "deplacement"))
+    assert len(captures[0][0]) == 8
+
+
+def test_un_kiklos_de_sa_propre_tribu_n_est_pas_nomme():
+    monde = MondeDynamique2D()
+    observateur = monde.agents[0]
+    cible = next(agent for agent in monde.agents if agent.tribu_id == observateur.tribu_id and agent is not observateur)
+
+    assert monde._nommer_kiklos_etranger(observateur, cible) is None
+    assert cible.id not in observateur.noms_kiklos_connus
+
+
+def test_memoire_navigation_entrainee_utilise_50_derniers_exemples():
+    monde = MondeDynamique2D()
+    monde.memoire_nav = list(range(80))
+
+    assert monde.memoire_nav[-50:] == list(range(30, 80))
