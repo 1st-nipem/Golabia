@@ -1286,11 +1286,20 @@ class MondeDynamique2D:
         tribu = self._tribu_par_id(observateur.tribu_id)
         if description is None and tribu is not None:
             capteur = self._capteur_kiklos(cible)
-            references = [
-                {"capteur": connu, "mots": mots}
-                for connu, mots in tribu.memoire_visuelle
-            ]
-            mots = self.composer_phrase_5_mots(capteur, references=references)
+            description = tribu.noms_individus.get(cible.id)
+            if description is None:
+                references = [
+                    {"capteur": connu, "mots": mots}
+                    for connu, mots in tribu.memoire_visuelle
+                ]
+                mots = self.composer_phrase_5_mots(capteur, references=references)
+                description = " ".join(mots)
+                tribu.noms_individus[cible.id] = description
+                self.logs.append(
+                    f"[T{self.tour}] {tribu.nom} décrit le Kiklos K{cible.id + 1} : {description}"
+                )
+            else:
+                mots = description.split()
             categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
             attributs = (
                 f"{cible.genome.nombre_sommets}sommets/{cible.genome.courbure_signee:+.2f}",
@@ -1305,12 +1314,7 @@ class MondeDynamique2D:
                 mots, capteur, [], agent=observateur, attributs=attributs,
                 origine="rencontre intertribale",
             )
-            description = " ".join(mots)
-            tribu.noms_individus[cible.id] = description
             observateur.noms_kiklos_connus[cible.id] = description
-            self.logs.append(
-                f"[T{self.tour}] {tribu.nom} décrit le Kiklos K{cible.id + 1} : {description}"
-            )
         return description
 
     def _resoudre_rencontres_agressives(self):
