@@ -62,6 +62,7 @@ class _BoundedList(list):
 
 
 NB_MEMOIRES_NAV_ENTRAINEMENT = 50
+DELAI_ECHANGE_VISUEL = 20
 
 
 def _selectionner_memoires_navigation(memoire):
@@ -452,16 +453,37 @@ class MondeDynamique2D:
         self.rumeurs = []
         self._priorite_recolte = {}
         self._metissages_tour = set()
-        self.dictionnaire_objets = {}
-        self.dictionnaire_elements = {}
-        self._decor_nomme_tour = False
-        self.prototypes_sensoriels = _BoundedList(256)
-        self.memoire_visuelle = _BoundedList(256)
-        self.memoire_nav = _BoundedList(128)
+        self._dernier_echange_visuel = {}
         self.logs = _BoundedList(2000)
-        self.nb_zero_shot = 0
-        self.cerveau = VisionLanguageBrain(VOCAB_SIZE)
-        self.optimizer = torch.optim.Adam(self.cerveau.parameters(), lr=0.008)
+
+    @property
+    def dictionnaire_objets(self):
+        """Vue agrégée pour l'interface ; la simulation consulte les registres tribaux."""
+        resultat = {}
+        for tribu in self.tribus:
+            for obj_id, entree in tribu.dictionnaire_objets.items():
+                resultat.setdefault(obj_id, entree)
+        return resultat
+
+    @property
+    def dictionnaire_elements(self):
+        """Vue agrégée des éléments nommés, réservée aux statistiques."""
+        resultat = {}
+        for tribu in self.tribus:
+            for cle, entree in tribu.dictionnaire_elements.items():
+                resultat.setdefault(cle, entree)
+        return resultat
+
+    @property
+    def nb_zero_shot(self):
+        return sum(tribu.nb_zero_shot for tribu in self.tribus)
+
+    def _assurer_cerveau_tribu(self, tribu):
+        """Initialise à la demande un modèle indépendant pour cette tribu."""
+        if tribu.cerveau is None:
+            tribu.cerveau = VisionLanguageBrain(VOCAB_SIZE)
+            tribu.optimizer = torch.optim.Adam(tribu.cerveau.parameters(), lr=0.008)
+        return tribu.cerveau
 
     def tenter_reproduction(self):
         """Crée au plus un enfant par tour, par croisement ou mutation asexuée."""
@@ -887,7 +909,8 @@ class MondeDynamique2D:
         if not objet_present:
             return False
         self.objets = [obj for obj in self.objets if obj["id"] != obj_id]
-        self.dictionnaire_objets.pop(obj_id, None)
+        for tribu in self.tribus:
+            tribu.dictionnaire_objets.pop(obj_id, None)
         self.rumeurs = [r for r in self.rumeurs if r["obj_id"] != obj_id]
         for agent in self.agents:
             if agent.cible_rumeur and agent.cible_rumeur.get("obj_id") == obj_id:
@@ -956,10 +979,11 @@ class MondeDynamique2D:
         )
         return gain
 
-    def seuils_adaptatifs(self):
-        if len(self.prototypes_sensoriels) < 2:
+    def seuils_adaptatifs(self, tribu=None):
+        prototypes = tribu.prototypes_sensoriels if tribu is not None else ()
+        if len(prototypes) < 2:
             return {"forme": 0.25, "couleur": 0.32, "taille": 0.25, "mouv": 0.22, "depl": 0.22}
-        mat = np.array(self.prototypes_sensoriels, dtype=np.float32)
+        mat = np.array(prototypes, dtype=np.float32)
         std_f = float(np.std(mat[:, :2]))
         std_c = float(np.mean(np.std(mat[:, 2:5], axis=0)))
         std_t = float(np.std(mat[:, 5]))
@@ -973,32 +997,47 @@ class MondeDynamique2D:
             "depl":    float(np.clip(0.55 * std_d, 0.12, 0.28)),
         }
 
-    def tous_mots_valides(self):
+    def tous_mots_valides(self, tribu=None):
         mots = set()
-        for d in self.dictionnaire_objets.values():
-            for m in d["mots"]:
-                mots.add(m)
+        registres = (
+            [tribu.dictionnaire_objets] if tribu is not None
+            else [item.dictionnaire_objets for item in self.tribus]
+        )
+        for registre in registres:
+            for entree in registre.values():
+                mots.update(entree.get("mots", ()))
         return mots
 
-    def nouveau_mot_2_lettres(self):
-        utilises = {m.lower() for m in self.tous_mots_valides()}
-        for r in self.rumeurs:
-            for m in r["mots"]:
-                utilises.add(m.lower())
+    def nouveau_mot_2_lettres(self, tribu=None):
+        utilises = {mot.lower() for mot in self.tous_mots_valides(tribu)}
+        membres = tribu.membres if tribu is not None else set()
+        for rumeur in self.rumeurs:
+            connus = rumeur.get("connue_par", {rumeur.get("auteur")})
+            if tribu is None or connus.intersection(membres):
+                utilises.update(mot.lower() for mot in rumeur["mots"])
         while True:
-            m = random.choice(TWO_LETTERS_LOW)
-            if m not in utilises:
-                return m
+            mot = random.choice(TWO_LETTERS_LOW)
+            if mot not in utilises:
+                return mot
 
-    def composer_phrase_5_mots(self, capteur_vec, references=None):
-        self.prototypes_sensoriels.append(capteur_vec)
-        seuils = self.seuils_adaptatifs()
+    def composer_phrase_5_mots(self, capteur_vec, references=None, tribu=None):
+        if tribu is not None:
+            tribu.prototypes_sensoriels.append(capteur_vec)
+        seuils = self.seuils_adaptatifs(tribu)
         v = np.array(capteur_vec, dtype=np.float32)
         mots = [None, None, None, None, None]
-        sources = (
-            list(self.dictionnaire_objets.values()) + self.rumeurs
-            if references is None else references
-        )
+        if references is None:
+            if tribu is None:
+                sources = []
+            else:
+                membres = tribu.membres
+                rumeurs_connues = [
+                    rumeur for rumeur in self.rumeurs
+                    if rumeur.get("connue_par", {rumeur.get("auteur")}).intersection(membres)
+                ]
+                sources = list(tribu.dictionnaire_objets.values()) + rumeurs_connues
+        else:
+            sources = references
         for ref in sources:
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
@@ -1014,39 +1053,55 @@ class MondeDynamique2D:
                 mots[4] = m_ref[4]
         for idx in range(5):
             if mots[idx] is None:
-                mots[idx] = self.nouveau_mot_2_lettres()
+                mots[idx] = self.nouveau_mot_2_lettres(tribu)
         return mots
 
     def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None,
                                   attributs=None, origine="appris"):
         retour = [INVERSE_DIR[d] for d in reversed(chemin_aller)]
         phrase_nav = ["ALLER"] + mots_maj + ["HOME"] + chemin_aller + ["VOIR"] + mots_maj + ["RETOUR"] + retour + ["HOME", "EOS"]
-        if chemin_aller:
-            self.memoire_nav.append(phrase_nav)
-        self.memoire_visuelle.append((capteur_vec, mots_maj))
-        if agent is not None:
-            if attributs:
-                categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
-                for categorie, attribut, mot in zip(categories, attributs, mots_maj):
-                    entrees = agent.lexique_personnel.setdefault(categorie, {})
-                    cle = str(attribut)
-                    entree = entrees.get(cle)
-                    if entree is None:
-                        entrees[cle] = {
-                            "mot": str(mot), "origine": str(origine),
-                            "rencontres": 1, "maitrise": 0.25,
-                        }
-                    else:
-                        entree["mot"] = str(mot)
-                        entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
-                        entree["maitrise"] = min(
-                            1.0, float(entree.get("maitrise", 0.25)) + 0.25
-                        )
-            tribu = self._tribu_par_id(agent.tribu_id)
-            if tribu is not None:
-                tribu.enregistrer_memoire(
-                    capteur_vec, mots_maj, phrase_nav if chemin_aller else []
-                )
+        if agent is None:
+            return
+        if attributs:
+            categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+            for categorie, attribut, mot in zip(categories, attributs, mots_maj):
+                entrees = agent.lexique_personnel.setdefault(categorie, {})
+                cle = str(attribut)
+                entree = entrees.get(cle)
+                if entree is None:
+                    entrees[cle] = {
+                        "mot": str(mot), "origine": str(origine),
+                        "rencontres": 1, "maitrise": 0.25,
+                    }
+                else:
+                    entree["mot"] = str(mot)
+                    entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
+                    entree["maitrise"] = min(
+                        1.0, float(entree.get("maitrise", 0.25)) + 0.25
+                    )
+        tribu = self._tribu_par_id(agent.tribu_id)
+        if tribu is not None:
+            tribu.enregistrer_memoire(
+                capteur_vec, mots_maj, phrase_nav if chemin_aller else []
+            )
+
+    def _echanger_une_connaissance_visuelle(self, source, destination):
+        """Transmet un seul objet connu lors d'un contact ; le cerveau reste propre à chaque tribu."""
+        for obj_id, entree in sorted(source.dictionnaire_objets.items()):
+            if obj_id in destination.dictionnaire_objets:
+                continue
+            copie = {
+                "mots": list(entree.get("mots", ())),
+                "capteur": list(entree.get("capteur", ())),
+                "humain": entree.get("humain", ""),
+            }
+            destination.dictionnaire_objets[obj_id] = copie
+            destination.enregistrer_memoire(copie["capteur"], copie["mots"], [])
+            self.logs.append(
+                f"[T{self.tour}] Échange visuel : {source.nom} transmet {obj_id} à {destination.nom}"
+            )
+            return True
+        return False
 
     def _echanger_lexiques(self):
         self._assurer_grilles_a_jour()
@@ -1074,6 +1129,17 @@ class MondeDynamique2D:
                         avant_b = sum(len(v) for v in tribu_b.lexique.values())
                         tribu_a.partager_avec(tribu_b)
                         tribu_b.partager_avec(tribu_a)
+                        # Évite de vider les registres en quelques tours si les mêmes
+                        # individus restent côte à côte : un échange par paire/20 tours.
+                        paire_tribus = tuple(sorted((tribu_a.id, tribu_b.id)))
+                        dernier_echange = self._dernier_echange_visuel.get(
+                            paire_tribus, -DELAI_ECHANGE_VISUEL
+                        )
+                        if self.tour - dernier_echange >= DELAI_ECHANGE_VISUEL:
+                            echange_a = self._echanger_une_connaissance_visuelle(tribu_a, tribu_b)
+                            echange_b = self._echanger_une_connaissance_visuelle(tribu_b, tribu_a)
+                            if echange_a or echange_b:
+                                self._dernier_echange_visuel[paire_tribus] = self.tour
                         apres_a = sum(len(v) for v in tribu_a.lexique.values())
                         apres_b = sum(len(v) for v in tribu_b.lexique.values())
                         if apres_a > avant_a or apres_b > avant_b:
@@ -1300,7 +1366,7 @@ class MondeDynamique2D:
                     {"capteur": connu, "mots": mots}
                     for connu, mots in tribu.memoire_visuelle
                 ]
-                mots = self.composer_phrase_5_mots(capteur, references=references)
+                mots = self.composer_phrase_5_mots(capteur, references=references, tribu=tribu)
                 description = " ".join(mots)
                 tribu.noms_individus[cible.id] = description
                 self.logs.append(
@@ -1494,6 +1560,10 @@ class MondeDynamique2D:
         self._assurer_grilles_a_jour()
         if agent.mode != "EXPLORE" or agent.decouverte is not None:
             return
+        tribu_locale = self._tribu_par_id(agent.tribu_id)
+        if tribu_locale is None:
+            return
+        connaissances_decor = tribu_locale.dictionnaire_elements
         portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
 
         def visible(pos):
@@ -1502,7 +1572,7 @@ class MondeDynamique2D:
         candidats = []
         for plante in self.grille_plantes.proches(agent.pos, portee):
             cle = f"DECOR_{plante.id}"
-            if cle not in self.dictionnaire_elements and visible(plante.pos):
+            if cle not in connaissances_decor and visible(plante.pos):
                 candidats.append((
                     plante.pos, cle, f"plante ({plante.id})",
                     [c / 255.0 for c in plante.couleur],
@@ -1510,7 +1580,7 @@ class MondeDynamique2D:
                 ))
         for animal in self.grille_faune.proches(agent.pos, portee + 3.0):
             cle = f"DECOR_ANIMAL_{animal.id}"
-            if cle not in self.dictionnaire_elements and visible(animal.pos):
+            if cle not in connaissances_decor and visible(animal.pos):
                 couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
                 candidats.append((
                     animal.pos, cle, f"faune {animal.espece}", couleur,
@@ -1519,7 +1589,7 @@ class MondeDynamique2D:
                 ))
         for ob in self.grille_obstacles.proches(agent.pos, portee):
             cle = f"DECOR_OBSTACLE_{ob.id}"
-            if cle not in self.dictionnaire_elements and visible(ob.pos):
+            if cle not in connaissances_decor and visible(ob.pos):
                 couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
                 candidats.append((
                     ob.pos, cle, f"obstacle {ob.type}", couleur,
@@ -1527,7 +1597,7 @@ class MondeDynamique2D:
                 ))
         for zone in self.zones:
             cle = f"DECOR_ZONE_{zone.id}"
-            if cle in self.dictionnaire_elements:
+            if cle in connaissances_decor:
                 continue
             dist_zone = _distance(agent.pos, zone.centre)
             if dist_zone <= max(portee, zone.rayon * 0.45):
@@ -1542,25 +1612,18 @@ class MondeDynamique2D:
             key=lambda item: _distance_sq(item[0], agent.pos),
         )
         capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl)
-        tribu_locale = self._tribu_par_id(agent.tribu_id)
-        if tribu_locale is not None:
-            if categorie.startswith("plante"):
-                type_decor = "plante"
-            else:
-                type_decor = categorie
-            mots = self._nom_decor_tribal(tribu_locale, type_decor, capteur)
+        if categorie.startswith("plante"):
+            type_decor = "plante"
         else:
-            mots = self.composer_phrase_5_mots(capteur)
-        self.dictionnaire_elements[cle] = {
+            type_decor = categorie
+        mots = self._nom_decor_tribal(tribu_locale, type_decor, capteur)
+        connaissances_decor[cle] = {
             "mots": mots,
             "capteur": capteur,
             "categorie": categorie,
             "pos": (float(pos_cible[0]), float(pos_cible[1])),
         }
-        self.memoire_visuelle.append((capteur, mots))
-        if tribu_locale is not None:
-            tribu_locale.enregistrer_memoire(capteur, mots, [])
-        self._decor_nomme_tour = True
+        tribu_locale.enregistrer_memoire(capteur, mots, [])
         self.logs.append(
             f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
         )
@@ -1591,8 +1654,6 @@ class MondeDynamique2D:
             self._mettre_a_jour_reconnaissance_tribale()
         self._resoudre_rencontres_agressives()
         self._tenter_predation_kiklos()
-        nouvelle_donnee = False
-        self._decor_nomme_tour = False
         agents_morts = []
         for ag in self.agents:
             if ag.cooldown_reproduction > 0:
@@ -1615,57 +1676,60 @@ class MondeDynamique2D:
                         obj_id, mots_dec, chemin, capteur_vec, type_dec = ag.decouverte
                         obj_info = next(o for o in self.objets if o["id"] == obj_id)
                         f_n, c_n, t_n, m_n, d_n = obj_info["attributs"]
-                        if type_dec == "ZERO_SHOT":
-                            if obj_id not in self.dictionnaire_objets:
-                                self.dictionnaire_objets[obj_id] = {
-                                    "mots": mots_dec,
-                                    "capteur": capteur_vec,
-                                    "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
-                                }
-                                tribu_locale = self._tribu_par_id(ag.tribu_id)
-                                if tribu_locale:
+                        tribu_locale = self._tribu_par_id(ag.tribu_id)
+                        if tribu_locale is not None:
+                            connaissances = tribu_locale.dictionnaire_objets
+                            if type_dec == "ZERO_SHOT":
+                                if obj_id not in connaissances:
+                                    connaissances[obj_id] = {
+                                        "mots": list(mots_dec),
+                                        "capteur": list(capteur_vec),
+                                        "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
+                                    }
+                                    tribu_locale.nb_zero_shot += 1
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
                                         (f_n, c_n, t_n, m_n, d_n), mots_dec,
                                     ):
                                         tribu_locale.apprendre(categorie, attribut, mot)
-                                self.enregistrer_apprentissage(mots_dec, capteur_vec, chemin, agent=ag,
-                                                               attributs=obj_info["attributs"], origine="découvert")
-                                nouvelle_donnee = True
-                                self.logs.append(f"[T{self.tour}] ZERO-SHOT IA : '{' '.join(mots_dec)}'")
-                        else:
-                            rumeur_trouvee = next((r for r in self.rumeurs if r["obj_id"] == obj_id), None)
-                            if rumeur_trouvee and rumeur_trouvee["auteur"] != ag.id:
-                                mots_valides = [m.upper() for m in rumeur_trouvee["mots"]]
-                                self.dictionnaire_objets[obj_id] = {
-                                    "mots": mots_valides,
-                                    "capteur": capteur_vec,
-                                    "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
-                                }
-                                tribu_locale = self._tribu_par_id(ag.tribu_id)
-                                if tribu_locale:
+                                    self.enregistrer_apprentissage(
+                                        mots_dec, capteur_vec, chemin, agent=ag,
+                                        attributs=obj_info["attributs"], origine="découvert",
+                                    )
+                                    self.logs.append(f"[T{self.tour}] ZERO-SHOT IA : '{' '.join(mots_dec)}'")
+                            else:
+                                rumeur_trouvee = next((r for r in self.rumeurs if r["obj_id"] == obj_id), None)
+                                if (rumeur_trouvee and rumeur_trouvee["auteur"] != ag.id
+                                        and obj_id not in connaissances):
+                                    mots_valides = [m.upper() for m in rumeur_trouvee["mots"]]
+                                    connaissances[obj_id] = {
+                                        "mots": mots_valides,
+                                        "capteur": list(capteur_vec),
+                                        "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
+                                    }
                                     for categorie, attribut, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
                                         (f_n, c_n, t_n, m_n, d_n), mots_valides,
                                     ):
                                         tribu_locale.apprendre(categorie, attribut, mot)
-                                self.enregistrer_apprentissage(mots_valides, capteur_vec, chemin, agent=ag,
-                                                               attributs=(f_n, c_n, t_n, m_n, d_n), origine="transmis")
-                                nouvelle_donnee = True
-                                self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
-                                self.rumeurs.remove(rumeur_trouvee)
-                            elif not rumeur_trouvee and obj_id not in self.dictionnaire_objets:
-                                self.rumeurs.append({
-                                    "mots": mots_dec,
-                                    "obj_id": obj_id,
-                                    "capteur": capteur_vec,
-                                    "chemin": list(chemin),
-                                    "auteur": ag.id,
-                                    "verifie_par": {ag.id},
-                                    "connue_par": {ag.id},
-                                })
-                                ag.rumeurs_connues.add(obj_id)
-                                self.logs.append(f"[T{self.tour}] RUMEUR (Ag.{ag.id}) : '{' '.join(mots_dec)}'")
+                                    self.enregistrer_apprentissage(
+                                        mots_valides, capteur_vec, chemin, agent=ag,
+                                        attributs=(f_n, c_n, t_n, m_n, d_n), origine="transmis",
+                                    )
+                                    self.logs.append(f"[T{self.tour}] VALIDÉ : '{' '.join(mots_valides)}' ({c_n}, {d_n})")
+                                    self.rumeurs.remove(rumeur_trouvee)
+                                elif not rumeur_trouvee and obj_id not in connaissances:
+                                    self.rumeurs.append({
+                                        "mots": list(mots_dec),
+                                        "obj_id": obj_id,
+                                        "capteur": list(capteur_vec),
+                                        "chemin": list(chemin),
+                                        "auteur": ag.id,
+                                        "verifie_par": {ag.id},
+                                        "connue_par": {ag.id},
+                                    })
+                                    ag.rumeurs_connues.add(obj_id)
+                                    self.logs.append(f"[T{self.tour}] RUMEUR (Ag.{ag.id}) : '{' '.join(mots_dec)}'")
                     ag.reset_a_home()
                     ag.trajectoire_visuelle = [ag.pos.copy()]
                 if ag.mode == "REPOS":
@@ -1821,13 +1885,18 @@ class MondeDynamique2D:
                             obj = objets_vus[0]
                             obj_id = obj["id"]
                             capteur = obj["capteur"]
-                            mots_ia, conf = self.cerveau.decrire_perception(capteur, self.dictionnaire_objets)
-                            if mots_ia and obj_id not in self.dictionnaire_objets:
-                                self.nb_zero_shot += 1
+                            tribu_locale = self._tribu_par_id(ag.tribu_id)
+                            connaissances = tribu_locale.dictionnaire_objets if tribu_locale else {}
+                            cerveau = self._assurer_cerveau_tribu(tribu_locale) if tribu_locale else None
+                            mots_ia, conf = (
+                                cerveau.decrire_perception(capteur, connaissances)
+                                if cerveau is not None else (None, 0.0)
+                            )
+                            if mots_ia and obj_id not in connaissances:
                                 ag.decouverte = (obj_id, mots_ia, list(ag.chemin_aller), capteur, "ZERO_SHOT")
                                 ag.mode = "RETOUR"
-                            elif obj_id not in self.dictionnaire_objets:
-                                mots_5 = self.composer_phrase_5_mots(capteur)
+                            elif obj_id not in connaissances:
+                                mots_5 = self.composer_phrase_5_mots(capteur, tribu=tribu_locale)
                                 ag.decouverte = (obj_id, mots_5, list(ag.chemin_aller), capteur, "NOUVEAU")
                                 if ag.emotions.sociabilite >= 0.40:
                                     ag.mode = "RETOUR"
@@ -1874,14 +1943,17 @@ class MondeDynamique2D:
                 if tribu:
                     tribu.retirer(agent.id)
             self.agents = [agent for agent in self.agents if id(agent) not in morts_uniques]
-        if nouvelle_donnee or self._decor_nomme_tour:
-            entrainer_vlm(
-                self.cerveau,
-                self.optimizer,
-                self.memoire_visuelle,
-                _selectionner_memoires_navigation(self.memoire_nav),
-                epochs=25,
-            )
+        for tribu in self.tribus:
+            if tribu.apprentissage_modifie:
+                cerveau = self._assurer_cerveau_tribu(tribu)
+                entrainer_vlm(
+                    cerveau,
+                    tribu.optimizer,
+                    list(tribu.memoire_visuelle),
+                    _selectionner_memoires_navigation(tribu.memoire_nav),
+                    epochs=8,
+                )
+                tribu.apprentissage_modifie = False
         if self.tour % 10 == 0:
             self._fonder_nouveaux_homes()
         self.tenter_reproduction()
