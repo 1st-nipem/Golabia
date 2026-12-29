@@ -1,5 +1,3 @@
-import numpy as np
-
 from src.monde import MondeDynamique2D
 
 
@@ -62,7 +60,7 @@ def test_un_contact_peut_transmettre_un_exemple_sans_partager_le_modele():
     assert tribu_b.dictionnaire_objets["OBJ_7"] == tribu_a.dictionnaire_objets["OBJ_7"]
     assert tribu_b.dictionnaire_objets["OBJ_7"] is not tribu_a.dictionnaire_objets["OBJ_7"]
     assert tribu_b.memoire_visuelle[-1] == ([0.4] * 8, ["ka", "lo", "mi", "ra", "tu"])
-    assert "OBJ_7" not in tribu_a.dictionnaire_elements
+    assert tribu_b.dictionnaire_elements == {}
     assert not monde._echanger_une_connaissance_visuelle(tribu_a, tribu_b)
 
 
