@@ -1540,32 +1540,7 @@ class MondeDynamique2D:
                 continue
             dist_home = _distance(ag.pos, ag.home_pos)
             if dist_home <= ag.home_radius:
-                if ag.mode == "CHASSE":
-                cible_chasse = None
-                if ag.cible_chasse:
-                    type_cible, identifiant = ag.cible_chasse
-                    if type_cible == "animal":
-                        cible_chasse = next((a for a in self.faune.animaux
-                                             if a.id == identifiant and a.sante > 0.0), None)
-                    else:
-                        cible_chasse = next((a for a in self.agents
-                                             if a.id == identifiant and a.est_vivant()
-                                             and a.tribu_id != ag.tribu_id), None)
-                if cible_chasse is None:
-                    ag.cible_chasse = None
-                    ag.mode = "EXPLORE"
-                else:
-                    vecteur = np.asarray(cible_chasse.pos, dtype=np.float32) - ag.pos
-                    distance = math.hypot(float(vecteur[0]), float(vecteur[1]))
-                    if distance > 1e-6:
-                        pas = min(AGENT_STEP_SIZE, distance)
-                        nouvelle_pos = np.clip(ag.pos + vecteur / distance * pas, 4.0, WORLD_SIZE - 4.0)
-                        if self.position_libre(nouvelle_pos):
-                            ag.pos = nouvelle_pos
-                        else:
-                            ag.cible_chasse = None
-                            ag.mode = "EXPLORE"
-            elif ag.mode == "RETOUR":
+                if ag.mode == "RETOUR":
                     if ag.decouverte is None and len(ag.trajectoire_visuelle) > 1:
                         tribu_retour = self._tribu_par_id(ag.tribu_id)
                         if tribu_retour is not None:
@@ -1665,7 +1640,32 @@ class MondeDynamique2D:
                                 ag.mode = "EXPLORE"
                         else:
                             continue
-            if ag.mode == "RETOUR":
+            if ag.mode == "CHASSE":
+                cible_chasse = None
+                if ag.cible_chasse:
+                    type_cible, identifiant = ag.cible_chasse
+                    if type_cible == "animal":
+                        cible_chasse = next((a for a in self.faune.animaux
+                                             if a.id == identifiant and a.sante > 0.0), None)
+                    else:
+                        cible_chasse = next((a for a in self.agents
+                                             if a.id == identifiant and a.est_vivant()
+                                             and a.tribu_id != ag.tribu_id), None)
+                if cible_chasse is None:
+                    ag.cible_chasse = None
+                    ag.mode = "EXPLORE"
+                else:
+                    vecteur = np.asarray(cible_chasse.pos, dtype=np.float32) - ag.pos
+                    distance = math.hypot(float(vecteur[0]), float(vecteur[1]))
+                    if distance > 1e-6:
+                        pas = min(AGENT_STEP_SIZE, distance)
+                        nouvelle_pos = np.clip(ag.pos + vecteur / distance * pas, 4.0, WORLD_SIZE - 4.0)
+                        if self.position_libre(nouvelle_pos):
+                            ag.pos = nouvelle_pos
+                        else:
+                            ag.cible_chasse = None
+                            ag.mode = "EXPLORE"
+            elif ag.mode == "RETOUR":
                 if ag.chemin_aller:
                     derniere_dir = ag.chemin_aller.pop()
                     pas = DIRECTIONS[INVERSE_DIR[derniere_dir]] * AGENT_STEP_SIZE
