@@ -762,7 +762,7 @@ def run_pygame():
                     morts_sante_tribu = getattr(tribu, "morts_sante", 0)
                     total_morts = max(0, len(membres_historiques) - len(vivants))
                     compte = (
-                        f"{len(vivants)} / {len(membres)} / {total_morts} "
+                        f"{len(vivants)} / {len(membres_historiques)} / {total_morts} "
                         f"(nat:{morts_naturels_tribu}, faim:{morts_famine_tribu}, "
                         f"santé:{morts_sante_tribu})"
                     )
