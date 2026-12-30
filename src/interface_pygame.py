@@ -1400,6 +1400,27 @@ def run_pygame():
                         draw_text(surface, ligne, px + label_width, py + index * 15, TEXT, tiny)
                     py += max(17, len(lignes) * 15)
 
+                # Les appellations sont affichées dans le véritable panneau
+                # latéral Information (et non dans l'ancien panneau secondaire).
+                py += 8
+                pygame.draw.line(surface, (65, 74, 88), (px, py), (x + width - 18, py), 1)
+                py += 9
+                draw_text(surface, "NOMS DONNÉS", px, py, MUTED, small)
+                py += 22
+                appellations = noms_donnes_element_selectionne()
+                if appellations:
+                    for nom, origine in appellations:
+                        for ligne in envelopper_texte(f"« {nom} »", tiny, width - 42):
+                            draw_text(surface, ligne, px + 7, py, TEXT, tiny)
+                            py += 15
+                        for ligne in envelopper_texte(f"Connu par : {origine}", tiny, width - 50):
+                            draw_text(surface, ligne, px + 15, py, MUTED, tiny)
+                            py += 15
+                        py += 3
+                else:
+                    draw_text(surface, "Aucune appellation mémorisée.", px + 7, py, MUTED, tiny)
+                    py += 18
+
         elif infos_onglet == "genealogie":
             if selection and selection[0] == "kiklos":
                 py = dessiner_arbre_genealogique(surface, px, x, width, py, selection[1])
