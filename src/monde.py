@@ -312,6 +312,7 @@ PARAMETRES_INITIAUX_DEFAUT = {
     "plantes": NB_PLANTES,
     "obstacles": NB_OBSTACLES_INITIAUX,
     "herbivores": 0,
+    "carnivores": 0,
     "predateurs": 0,
     "capacite_tribu": CAPACITE_TRIBU,
     "nom_tribu": "Kavelo",
@@ -339,6 +340,9 @@ class MondeDynamique2D:
         self.parametres_initiaux["zones_actives"] = zones_demandees
         for cle in ("plantes", "obstacles", "herbivores", "predateurs"):
             self.parametres_initiaux[cle] = max(0, int(self.parametres_initiaux[cle]))
+        self.parametres_initiaux["carnivores"] = max(
+            0, min(self.parametres_initiaux["nb_tribus"], int(self.parametres_initiaux.get("carnivores", 0)))
+        )
         self.parametres_initiaux["capacite_tribu"] = max(1, int(self.parametres_initiaux["capacite_tribu"]))
         self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
@@ -377,7 +381,12 @@ class MondeDynamique2D:
             # au sein du groupe, mais radicalement différents d'une tribu à l'autre.
             genome_fondateur = Genome.aleatoire()
             genome_fondateur.set("chronotype", random.random())
-            genome_fondateur.set("regime_alimentaire", random.choice((0.10, 0.50, 0.90)))
+            # Le réglage Carnivores fixe le nombre de tribus dont les fondateurs
+            # ont un régime carnivore. Les autres tribus restent herbivores ou omnivores.
+            if _tribu_index < self.parametres_initiaux["carnivores"]:
+                genome_fondateur.set("regime_alimentaire", 0.95)
+            else:
+                genome_fondateur.set("regime_alimentaire", random.choice((0.10, 0.50)))
             genome_fondateur.set("nb_sommets", random.random())
             genome_fondateur.set("courbure", random.random())
             for _ in range(par_tribu):

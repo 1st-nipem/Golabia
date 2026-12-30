@@ -169,12 +169,13 @@ def run_pygame():
     monde = None  # Créé depuis l'écran de démarrage.
     ecran_demarrage = {
         "taille_monde": 600,
-        "nb_tribus": 1,
-        "kiklos_par_tribu": 6,
+        "nb_tribus": 8,
+        "kiklos_par_tribu": 16,
         "plantes": 100,
         "herbivores": 0,
-        "obstacles": 3,
-        "capacite_tribu": 6,
+        "carnivores": 0,
+        "obstacles": 10,
+        "capacite_tribu": 12,
         "nom_tribu": "Kavelo",
         "nom_edit": False,
         "zones_actives": {nom: True for nom in ZONE_NOMS},
@@ -185,6 +186,7 @@ def run_pygame():
             ("kiklos_par_tribu", "Kiklos par tribu", 1, 40, 1),
             ("plantes", "Végétaux (plantes)", 0, 400, 10),
             ("herbivores", "Herbivores", 0, 80, 1),
+            ("carnivores", "Carnivores", 0, 8, 1),
             ("obstacles", "Obstacles", 0, 100, 1),
             ("capacite_tribu", "Capacité par tribu", 1, 30, 1),
         ),
@@ -315,6 +317,7 @@ def run_pygame():
             "kiklos_par_tribu": ecran_demarrage["kiklos_par_tribu"],
             "plantes": ecran_demarrage["plantes"],
             "herbivores": ecran_demarrage["herbivores"],
+            "carnivores": ecran_demarrage["carnivores"],
             "obstacles": ecran_demarrage["obstacles"],
             "capacite_tribu": ecran_demarrage["capacite_tribu"],
             "nom_tribu": ecran_demarrage["nom_tribu"],
@@ -347,9 +350,14 @@ def run_pygame():
         for cle, (moins, plus, minimum, maximum, pas) in hitboxes.get("champs", {}).items():
             if moins.collidepoint(event.pos):
                 ecran_demarrage[cle] = max(minimum, int(ecran_demarrage[cle]) - pas)
+                if cle == "nb_tribus":
+                    ecran_demarrage["carnivores"] = min(
+                        ecran_demarrage["carnivores"], ecran_demarrage["nb_tribus"]
+                    )
                 return
             if plus.collidepoint(event.pos):
-                ecran_demarrage[cle] = min(maximum, int(ecran_demarrage[cle]) + pas)
+                limite = min(maximum, ecran_demarrage["nb_tribus"]) if cle == "carnivores" else maximum
+                ecran_demarrage[cle] = min(limite, int(ecran_demarrage[cle]) + pas)
                 return
         for nom, case in hitboxes.get("zones", {}).items():
             if case.collidepoint(event.pos):
