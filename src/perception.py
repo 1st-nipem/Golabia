@@ -56,9 +56,20 @@ class PerceptionCategorielle:
         return self.SEUILS_INITIAUX[nom] * (1.0 - self.FACTEUR_AFFINAGE_MAX * progression)
 
     @staticmethod
-    def _actualiser(centre, valeur):
+    def _actualiser(nom, centre, valeur):
         n = centre["observations"]
-        centre["valeur"] = tuple((a * n + b) / (n + 1) for a, b in zip(centre["valeur"], valeur))
+        if nom == "deplacement":
+            angle_a = centre["valeur"][0] * 2.0 * math.pi
+            angle_b = valeur[0] * 2.0 * math.pi
+            x = (n * math.cos(angle_a) + math.cos(angle_b)) / (n + 1)
+            y = (n * math.sin(angle_a) + math.sin(angle_b)) / (n + 1)
+            moyenne = (math.atan2(y, x) / (2.0 * math.pi)) % 1.0
+            centre["valeur"] = (moyenne,)
+        else:
+            centre["valeur"] = tuple(
+                (a * n + b) / (n + 1)
+                for a, b in zip(centre["valeur"], valeur)
+            )
         centre["observations"] = n + 1
 
     @staticmethod
@@ -101,7 +112,7 @@ class PerceptionCategorielle:
             if distances and min(distances) <= seuil:
                 index = distances.index(min(distances))
                 if observer:
-                    self._actualiser(centres[index], valeur)
+                    self._actualiser(nom, centres[index], valeur)
             elif not centres:
                 centres.append({"valeur": valeur, "observations": 1})
                 index = 0
@@ -117,7 +128,7 @@ class PerceptionCategorielle:
                     if len(attentes) > self.MAX_ATTENTES_PAR_CARACTERISTIQUE:
                         attentes.pop(0)
                 else:
-                    self._actualiser(candidat, valeur)
+                    self._actualiser(nom, candidat, valeur)
                 if candidat["observations"] >= self.OBSERVATIONS_PROMOTION:
                     centres.append({"valeur": candidat["valeur"], "observations": candidat["observations"]})
                     attentes.remove(candidat)
