@@ -62,8 +62,10 @@ class PerceptionCategorielle:
             # Deux familles de teinte différentes restent distinctes, même proches
             # d'une frontière ; les nuances d'une même famille sont regroupées.
             separation = 0.16 if cls._indice_couleur(a) != cls._indice_couleur(b) else 0.0
-            return math.sqrt((dh * 0.65) ** 2 + (ass - bss) ** 2
-                             + (av - bv) ** 2 + separation ** 2)
+            # La teinte sépare les familles ; saturation et luminosité
+            # pèsent moins pour regrouper les nuances d'une même famille.
+            return math.sqrt((dh * 0.65) ** 2 + ((ass - bss) * 0.35) ** 2
+                             + ((av - bv) * 0.35) ** 2 + separation ** 2)
         if nom == "forme":
             # Le nombre de sommets doit peser davantage : triangle et carré
             # ne doivent pas fusionner simplement parce que leurs codes sont proches.
