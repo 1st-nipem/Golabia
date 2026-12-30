@@ -1664,7 +1664,17 @@ def run_pygame():
                 pygame.draw.rect(screen, (48, 58, 73), row, border_radius=5)
                 label = cached_render(tiny, key.replace("_", " ").capitalize(), True, TEXT)
                 screen.blit(label, (row.x + 10, row.y + 9))
-                shown = str(value)
+                libelles_objet = {
+                    "carre": "carré", "rond": "rond", "triangle": "triangle",
+                    "rectangle_fin": "rectangle fin", "hexagone": "hexagone",
+                    "etoile": "étoile", "rouge_cerise": "rouge cerise",
+                    "rouge_framboise": "rouge framboise", "vert_pomme": "vert pomme",
+                    "vert_emeraude": "vert émeraude", "bleu_ciel": "bleu ciel",
+                    "bleu_cobalt": "bleu cobalt", "bleu_marine": "bleu marine",
+                    "tres_petit": "très petit", "petit": "petit", "moyen": "moyen",
+                    "grand": "grand", "tres_grand": "très grand",
+                }
+                shown = libelles_objet.get(str(value), str(value).replace("_", " "))
                 value_surface = cached_render(small, shown, True, (160, 205, 255))
                 screen.blit(value_surface, (row.right - value_surface.get_width() - 34, row.y + 7))
                 creation_field_rects.append((row, key))
