@@ -1129,15 +1129,16 @@ class MondeDynamique2D:
                 ("forme", "couleur", "taille", "mouvement", "deplacement"),
                 cles, mots_maj,
             ):
+                mot_local = tribu.lexique.get(categorie, {}).get(cle, str(mot))
                 entrees = agent.lexique_personnel.setdefault(categorie, {})
                 entree = entrees.get(cle)
                 if entree is None:
                     entrees[cle] = {
-                        "mot": str(mot), "origine": str(origine),
+                        "mot": mot_local, "origine": str(origine),
                         "rencontres": 1, "maitrise": 0.25,
                     }
                 else:
-                    entree["mot"] = str(mot)
+                    entree["mot"] = mot_local
                     entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
                     entree["maitrise"] = min(
                         1.0, float(entree.get("maitrise", 0.25)) + 0.25
@@ -1455,8 +1456,10 @@ class MondeDynamique2D:
                 f"{capteur[6]:.2f}",
                 f"{capteur[7]:.2f}",
             )
-            for categorie, attribut, mot in zip(categories, attributs, mots):
-                tribu.apprendre(categorie, attribut, mot)
+            cles = tribu.categoriser_perception(capteur, observer=False)
+            for categorie, cle, mot in zip(categories, cles, mots):
+                if cle not in tribu.lexique.get(categorie, {}):
+                    tribu.apprendre(categorie, cle, mot)
             self.enregistrer_apprentissage(
                 mots, capteur, [], agent=observateur, attributs=attributs,
                 origine="rencontre intertribale",
@@ -1766,7 +1769,8 @@ class MondeDynamique2D:
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
                                         cles, mots_dec,
                                     ):
-                                        tribu_locale.apprendre(categorie, cle, mot)
+                                        if cle not in tribu_locale.lexique.get(categorie, {}):
+                                            tribu_locale.apprendre(categorie, cle, mot)
                                     self.enregistrer_apprentissage(
                                         mots_dec, capteur_vec, chemin, agent=ag,
                                         attributs=obj_info["attributs"], origine="découvert",
@@ -1787,7 +1791,8 @@ class MondeDynamique2D:
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
                                         cles, mots_valides,
                                     ):
-                                        tribu_locale.apprendre(categorie, cle, mot)
+                                        if cle not in tribu_locale.lexique.get(categorie, {}):
+                                            tribu_locale.apprendre(categorie, cle, mot)
                                     self.enregistrer_apprentissage(
                                         mots_valides, capteur_vec, chemin, agent=ag,
                                         attributs=(f_n, c_n, t_n, m_n, d_n), origine="transmis",
