@@ -14,6 +14,7 @@ class PerceptionCategorielle:
         "mouvement": 0.10, "deplacement": 0.12,
     }
     OBSERVATIONS_PROMOTION = 3
+    MAX_ATTENTES_PAR_CARACTERISTIQUE = 32
     FACTEUR_AFFINAGE_MAX = 0.30
     EXPOSITIONS_AFFINAGE = 30
 
@@ -113,6 +114,8 @@ class PerceptionCategorielle:
                 if candidat is None:
                     candidat = {"valeur": valeur, "observations": 1}
                     attentes.append(candidat)
+                    if len(attentes) > self.MAX_ATTENTES_PAR_CARACTERISTIQUE:
+                        attentes.pop(0)
                 else:
                     self._actualiser(candidat, valeur)
                 if candidat["observations"] >= self.OBSERVATIONS_PROMOTION:
@@ -124,5 +127,6 @@ class PerceptionCategorielle:
             if observer:
                 region = self._region(nom, valeur)
                 self.expositions[nom][region] = self.expositions[nom].get(region, 0) + 1
-            resultats.append(f"{nom}_{self._etiquette(nom, valeur)}_{index}")
+            valeur_categorie = centres[index]["valeur"]
+            resultats.append(f"{nom}_{self._etiquette(nom, valeur_categorie)}_{index}")
         return tuple(resultats)
