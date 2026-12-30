@@ -114,7 +114,11 @@ class Tribu:
 
     def heriter_lexique(self, autre):
         """Copie le vocabulaire fondateur sans partager les dictionnaires mutables."""
-        self.lexique = {categorie: dict(entrees) for categorie, entrees in autre.lexique.items()}
+        self.lexique = {
+            categorie: dict(entrees)
+            for categorie, entrees in autre.lexique.items()
+            if categorie not in CATEGORIES_PERCEPTUELLES
+        }
         self.lexique_partage = self.lexique
 
     def enregistrer_memoire(self, capteur, mots, phrase_nav):
