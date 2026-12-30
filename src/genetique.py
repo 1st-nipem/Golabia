@@ -147,7 +147,10 @@ def muter(genome, taux=0.04, amplitude=0.08, rng=None):
 
 def forme_sensorielle(forme):
     """Encodage continu des formes catégorielles des objets du monde."""
-    signatures = {"triangle": (0.20, 0.0), "carre": (0.50, 0.0), "rond": (1.0, 0.0)}
+    # Encodage aligné sur PerceptionCategorielle._etiquette :
+    # 3 sommets -> 0, 4 -> 1/13, 16 -> 1 ; une courbure positive
+    # caractérise le contour circulaire plutôt qu'un polygone à arêtes.
+    signatures = {"triangle": (0.0, 0.0), "carre": (1.0 / 13.0, 0.0), "rond": (1.0, 0.5)}
     try:
         return list(signatures[forme])
     except KeyError as exc:
