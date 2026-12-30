@@ -38,10 +38,22 @@ def format_chemin(chemin):
 
 SENSORY_DIM = 8
 FORMES_BASE = {
-    "rond":     [1.0, 0.0, 0.0],
-    "carre":    [0.0, 1.0, 0.0],
-    "triangle": [0.0, 0.0, 1.0],
+    "carre": [0.0, 0.0, 0.0], "rond": [0.0, 0.0, 0.0],
+    "triangle": [0.0, 0.0, 0.0], "rectangle_fin": [0.0, 0.0, 0.0],
+    "hexagone": [0.0, 0.0, 0.0], "etoile": [0.0, 0.0, 0.0],
 }
+PALETTE_OBJETS = [
+    ("rouge_cerise", [0.92, 0.08, 0.12]), ("rouge_framboise", [0.85, 0.12, 0.28]),
+    ("bordeaux", [0.42, 0.04, 0.10]), ("orange", [1.00, 0.38, 0.05]),
+    ("jaune", [1.00, 0.88, 0.05]), ("vert_pomme", [0.48, 0.82, 0.12]),
+    ("vert_emeraude", [0.08, 0.62, 0.28]), ("turquoise", [0.05, 0.72, 0.68]),
+    ("cyan", [0.05, 0.82, 0.95]), ("bleu_ciel", [0.25, 0.58, 0.95]),
+    ("bleu_cobalt", [0.10, 0.25, 0.90]), ("bleu_marine", [0.04, 0.08, 0.38]),
+    ("violet", [0.42, 0.12, 0.78]), ("magenta", [0.86, 0.08, 0.62]),
+    ("rose", [0.96, 0.42, 0.68]), ("marron", [0.38, 0.18, 0.08]),
+    ("noir", [0.02, 0.02, 0.02]), ("blanc", [0.98, 0.98, 0.98]),
+]
+TAILLES_OBJETS = {"tres_petit": 0.08, "petit": 0.27, "moyen": 0.50, "grand": 0.73, "tres_grand": 0.92}
 MOUVEMENTS_BASE = {
     "statique": 0.0,
     "oscille":  0.45,
