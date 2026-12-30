@@ -841,22 +841,7 @@ class MondeDynamique2D:
         return False
 
     def _generer_objets(self):
-        if self.mode_couleurs == "MULTICOLORE":
-            palette = [
-                ("rouge_cerise",    [0.92, 0.08, 0.12]),
-                ("rouge_framboise", [0.85, 0.12, 0.28]),
-                ("bleu_cobalt",     [0.10, 0.25, 0.90]),
-                ("bleu_ciel",       [0.20, 0.45, 0.95]),
-                ("jaune_or",        [0.95, 0.82, 0.10]),
-                ("vert_emeraude",   [0.12, 0.78, 0.30]),
-            ]
-        else:
-            palette = [
-                ("rouge_vif",       [0.98, 0.05, 0.05]),
-                ("rouge_framboise", [0.85, 0.15, 0.35]),
-                ("rose_corail",     [0.95, 0.45, 0.45]),
-                ("bordeaux",        [0.55, 0.05, 0.10]),
-            ]
+        palette = list(PALETTE_OBJETS)
         formes_keys = list(FORMES_BASE.keys())
         mouv_keys = list(MOUVEMENTS_BASE.keys())
         depl_keys = list(DEPLACEMENTS_BASE.keys())
@@ -872,8 +857,8 @@ class MondeDynamique2D:
                         break
             f_nom = formes_keys[i % len(formes_keys)]
             c_nom, c_rgb = palette[i % len(palette)]
-            t_nom = "petit" if i % 2 == 0 else "grand"
-            t_val = random.uniform(0.15, 0.28) if t_nom == "petit" else random.uniform(0.80, 0.95)
+            t_nom = ("tres_petit", "petit", "moyen", "grand", "tres_grand")[i % 5]
+            t_val = TAILLES_OBJETS[t_nom]
             m_nom = mouv_keys[i % len(mouv_keys)]
             d_nom = depl_keys[i % len(depl_keys)]
             vitesse_carte = 0.0 if d_nom == "immobile" else (1.8 if d_nom == "lent" else 5.2)
@@ -895,17 +880,7 @@ class MondeDynamique2D:
 
     def ajouter_objet(self, pos=None, attributs=None):
         """Ajoute un objet avec des attributs choisis ou aléatoires."""
-        palettes = {
-            "MULTICOLORE": [
-                ("rouge_cerise", [0.92, 0.08, 0.12]),
-                ("rouge_framboise", [0.85, 0.12, 0.28]),
-                ("bleu_cobalt", [0.10, 0.25, 0.90]),
-                ("bleu_ciel", [0.20, 0.45, 0.95]),
-                ("jaune_or", [0.95, 0.82, 0.10]),
-                ("vert_emeraude", [0.12, 0.78, 0.30]),
-            ]
-        }
-        palette = palettes.get(self.mode_couleurs, palettes["MULTICOLORE"])
+        palette = list(PALETTE_OBJETS)
         if pos is None:
             while True:
                 pos = np.array([
@@ -929,8 +904,10 @@ class MondeDynamique2D:
             c_nom, c_rgb = random.choice(palette)
         else:
             c_rgb = couleurs_disponibles[c_nom]
-        t_nom = attributs.get("taille") or random.choice(["petit", "grand"])
-        t_val = random.uniform(0.15, 0.28) if t_nom == "petit" else random.uniform(0.80, 0.95)
+        t_nom = attributs.get("taille") or random.choice(list(TAILLES_OBJETS))
+        if t_nom not in TAILLES_OBJETS:
+            raise ValueError(f"Taille d'objet inconnue : {t_nom}")
+        t_val = TAILLES_OBJETS[t_nom]
         m_nom = attributs.get("mouvement") or random.choice(mouvements)
         d_nom = attributs.get("deplacement") or random.choice(deplacements)
         vitesse = 0.0 if d_nom == "immobile" else (1.8 if d_nom == "lent" else 5.2)

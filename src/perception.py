@@ -20,7 +20,12 @@ class PerceptionCategorielle:
     EXPOSITIONS_AFFINAGE = 30
     NOMS_COULEURS = ("rouge", "orange", "jaune", "vert",
                      "turquoise", "bleu", "violet", "rose")
-    CENTRES_TEINTE = (0.0, 0.08, 0.16, 0.33, 0.50, 0.62, 0.75, 0.90)
+    CENTRES_TEINTE = (0.0, 0.07, 0.14, 0.33, 0.48, 0.60, 0.75, 0.90)
+    SIGNATURES_FORMES = {
+        "triangle": (0.00, 0.0), "carre": (0.20, 0.0),
+        "rectangle_fin": (0.40, 0.0), "hexagone": (0.60, 0.0),
+        "etoile": (0.80, 0.0), "rond": (1.00, 0.5),
+    }
 
     def __init__(self):
         self.centres = {nom: [] for nom in CATEGORIES_PERCEPTUELLES}
@@ -57,8 +62,10 @@ class PerceptionCategorielle:
             # Deux familles de teinte différentes restent distinctes, même proches
             # d'une frontière ; les nuances d'une même famille sont regroupées.
             separation = 0.16 if cls._indice_couleur(a) != cls._indice_couleur(b) else 0.0
-            return math.sqrt((dh * 0.65) ** 2 + (ass - bss) ** 2
-                             + (av - bv) ** 2 + separation ** 2)
+            # La teinte sépare les familles ; saturation et luminosité
+            # pèsent moins pour regrouper les nuances d'une même famille.
+            return math.sqrt((dh * 0.65) ** 2 + ((ass - bss) * 0.35) ** 2
+                             + ((av - bv) * 0.35) ** 2 + separation ** 2)
         if nom == "forme":
             # Le nombre de sommets doit peser davantage : triangle et carré
             # ne doivent pas fusionner simplement parce que leurs codes sont proches.
@@ -95,29 +102,19 @@ class PerceptionCategorielle:
     @classmethod
     def _etiquette(cls, nom, valeur):
         if nom == "forme":
-            sommets = 3 + round(max(0.0, min(1.0, valeur[0])) * 13)
-            courbure = valeur[1]
-            if sommets <= 3:
-                return "triangle"
-            if sommets == 4:
-                return "carre"
-            if sommets == 8:
-                return "octogone"
-            if sommets >= 13 and courbure >= 0.25:
-                return "rond"
-            return "polygone"
+            return min(cls.SIGNATURES_FORMES, key=lambda etiquette: cls._distance(
+                "forme", valeur, cls.SIGNATURES_FORMES[etiquette]))
         if nom == "taille":
             v = valeur[0]
-            if v < 0.15:
-                return "tres_petit"
-            if v < 0.32:
-                return "petit"
-            if v < 0.68:
-                return "moyen"
-            if v < 0.84:
-                return "grand"
+            if v < 0.18: return "tres_petit"
+            if v < 0.38: return "petit"
+            if v < 0.62: return "moyen"
+            if v < 0.82: return "grand"
             return "tres_grand"
         if nom == "couleur":
+            _, saturation, luminosite = colorsys.rgb_to_hsv(*valeur)
+            if saturation < 0.12:
+                return "noir" if luminosite < 0.25 else "blanc"
             return cls.NOMS_COULEURS[cls._indice_couleur(valeur)]
         if nom == "mouvement":
             v = valeur[0]
@@ -141,7 +138,8 @@ class PerceptionCategorielle:
                 if observer:
                     self._actualiser(nom, centres[index], valeur)
             elif not centres:
-                centres.append({"valeur": valeur, "observations": 1})
+                centres.append({"valeur": valeur, "observations": 1,
+                                "etiquette": self._etiquette(nom, valeur)})
                 index = 0
             elif not observer:
                 index = distances.index(min(distances))
@@ -160,6 +158,7 @@ class PerceptionCategorielle:
                     centres.append({
                         "valeur": candidat["valeur"],
                         "observations": candidat["observations"],
+                        "etiquette": self._etiquette(nom, candidat["valeur"]),
                     })
                     attentes.remove(candidat)
                     index = len(centres) - 1
@@ -168,6 +167,9 @@ class PerceptionCategorielle:
             if observer:
                 region = self._region(nom, valeur)
                 self.expositions[nom][region] = self.expositions[nom].get(region, 0) + 1
-            valeur_categorie = centres[index]["valeur"]
-            resultats.append(f"{nom}_{self._etiquette(nom, valeur_categorie)}_{index}")
+            centre = centres[index]
+            # L'étiquette est figée à la création : l'affinage du prototype
+            # ne renomme pas rétroactivement le mot déjà appris.
+            etiquette = centre.setdefault("etiquette", self._etiquette(nom, centre["valeur"]))
+            resultats.append(f"{nom}_{etiquette}_{index}")
         return tuple(resultats)
