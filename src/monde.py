@@ -76,6 +76,7 @@ class _ProfilageSimulation:
         self.actif = os.environ.get("GOLABIA_PROFILE", "").strip().lower() in {"1", "true", "oui", "yes"}
         self.mesures = {}
         self.nb_tours = 0
+        self.temps_detaille_tour_ms = 0.0
 
     def mesurer(self, nom, fonction, *args, **kwargs):
         if not self.actif:
@@ -89,17 +90,18 @@ class _ProfilageSimulation:
             stats[0] += duree
             stats[1] = max(stats[1], duree)
             stats[2] += 1
+            self.temps_detaille_tour_ms += duree
 
     def terminer_tour(self, duree_totale_ms, tour):
         if not self.actif:
             return
         self.nb_tours += 1
         stats = self.mesures.setdefault("agents_et_traitements_non_detailles", [0.0, 0.0, 0])
-        detaillees = sum(v[0] for k, v in self.mesures.items() if k != "agents_et_traitements_non_detailles")
-        residuel = max(0.0, duree_totale_ms - detaillees)
+        residuel = max(0.0, duree_totale_ms - self.temps_detaille_tour_ms)
         stats[0] += residuel
         stats[1] = max(stats[1], residuel)
         stats[2] += 1
+        self.temps_detaille_tour_ms = 0.0
         if self.nb_tours % self.INTERVALLE_RAPPORT == 0:
             print(f"\\n[PROFIL GOLABIA] Tour {tour} — moyenne sur {self.INTERVALLE_RAPPORT} tours (ms)")
             for nom, (total, maximum, appels) in sorted(self.mesures.items(), key=lambda item: item[1][0], reverse=True):
@@ -392,9 +394,6 @@ class MondeDynamique2D:
         self.parametres_initiaux["nom_tribu"] = str(self.parametres_initiaux["nom_tribu"]).strip() or "Kavelo"
         self.tour = 0
         self._dans_step = False
-        if debut_step is not None:
-            duree_totale = (time.perf_counter() - debut_step) * 1000.0
-            self._profilage.terminer_tour(duree_totale, self.tour)
         self._initialisation_en_cours = False
         self.morts_famine = 0
         self.morts_naturels = 0
@@ -2018,3 +2017,6 @@ class MondeDynamique2D:
             self._fonder_nouveaux_homes()
         self.tenter_reproduction()
         self._dans_step = False
+        if debut_step is not None:
+            duree_totale = (time.perf_counter() - debut_step) * 1000.0
+            self._profilage.terminer_tour(duree_totale, self.tour)
