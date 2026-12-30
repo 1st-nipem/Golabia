@@ -1152,9 +1152,20 @@ class MondeDynamique2D:
         for obj_id, entree in sorted(source.dictionnaire_objets.items()):
             if obj_id in destination.dictionnaire_objets:
                 continue
+            capteur = list(entree.get("capteur", ()))
+            cles = destination.categoriser_perception(capteur, observer=True)
+            mots_locaux = []
+            for categorie, cle in zip(
+                ("forme", "couleur", "taille", "mouvement", "deplacement"), cles
+            ):
+                mot = destination.lexique.get(categorie, {}).get(cle)
+                if mot is None:
+                    mot = self.nouveau_mot_2_lettres(destination)
+                    destination.apprendre(categorie, cle, mot)
+                mots_locaux.append(mot)
             copie = {
-                "mots": list(entree.get("mots", ())),
-                "capteur": list(entree.get("capteur", ())),
+                "mots": mots_locaux,
+                "capteur": capteur,
                 "humain": entree.get("humain", ""),
             }
             destination.dictionnaire_objets[obj_id] = copie
