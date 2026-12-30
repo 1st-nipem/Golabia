@@ -1642,21 +1642,63 @@ class MondeDynamique2D:
         return list(forme) + rgb + [float(np.clip(taille_norm, 0.0, 1.0)), float(mouv), float(depl)]
 
     def _nom_decor_tribal(self, tribu, type_decor, capteur):
-        """Réutilise le même nom pour toutes les instances d'un type dans une tribu."""
-        lexique_decor = tribu.lexique.setdefault("decor", {})
-        phrase = lexique_decor.get(type_decor)
-        if phrase:
-            return str(phrase).split()
+        """Compose une description à partir des catégories sensorielles de la tribu.
 
-        # Une tribu compose ses nouveaux mots à partir de ses propres observations,
-        # jamais à partir du dictionnaire global d'une autre culture.
+        Le type d'objet ne sert jamais de clé lexicale : deux plantes distinctes
+        sont deux objets, mais elles peuvent réutiliser les mêmes mots de couleur,
+        forme, taille, mouvement et déplacement.
+        """
         references = [
             {"capteur": capteur_connu, "mots": mots_connus}
             for capteur_connu, mots_connus in tribu.memoire_visuelle
         ]
-        mots = self.composer_phrase_5_mots(capteur, references=references, tribu=tribu)
-        tribu.apprendre("decor", type_decor, " ".join(mots))
-        return mots
+        return self.composer_phrase_5_mots(
+            capteur, references=references, tribu=tribu
+        )
+
+    def _enregistrer_lexique_individuel_decor(self, agent, tribu, cle_objet,
+                                               categorie_objet, capteur, mots):
+        """Enregistre les mots perçus dans le lexique individuel et trace leur acquisition."""
+        cles = tribu.categoriser_perception(capteur, observer=False)
+        noms_categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
+        description = []
+        for categorie, cle, mot in zip(noms_categories, cles, mots):
+            mot_local = tribu.lexique.get(categorie, {}).get(cle, str(mot))
+            entrees = agent.lexique_personnel.setdefault(categorie, {})
+            entree = entrees.get(cle)
+            if entree is None:
+                entrees[cle] = {
+                    "mot": mot_local,
+                    "origine": "observation directe du décor",
+                    "mode_acquisition": "observation_directe",
+                    "source_information": "environnement",
+                    "observateur_id": agent.id,
+                    "objets_observes": [cle_objet],
+                    "rencontres": 1,
+                    "maitrise": 0.25,
+                }
+                self.logs.append(
+                    f"[T{self.tour}] Kiklos {agent.id + 1} apprend le mot "
+                    f"'{mot_local}' ({categorie}) en observant {categorie_objet}"
+                )
+            else:
+                objets = entree.setdefault("objets_observes", [])
+                if cle_objet not in objets:
+                    objets.append(cle_objet)
+                entree["rencontres"] = int(entree.get("rencontres", 0)) + 1
+                entree["maitrise"] = min(1.0, float(entree.get("maitrise", 0.25)) + 0.05)
+            description.append(mot_local)
+
+        agent.lexique_personnel.setdefault("decor", {})[cle_objet] = {
+            "categorie": categorie_objet,
+            "mots": list(description),
+            "mode_acquisition": "observation_directe",
+            "tour": int(self.tour),
+        }
+        self.logs.append(
+            f"[T{self.tour}] Kiklos {agent.id + 1} mémorise {cle_objet} : "
+            f"{' '.join(description)}"
+        )
 
     def _nommer_elements_decor(self, agent):
         """Les kiklos nomment aussi le décor : plantes, faune, obstacles et zones climatiques."""
@@ -1667,6 +1709,9 @@ class MondeDynamique2D:
         if tribu_locale is None:
             return
         connaissances_decor = tribu_locale.dictionnaire_elements
+        # Le dictionnaire tribal partage l'identité des éléments, mais chaque
+        # Kiklos doit pouvoir observer et nommer personnellement chaque élément.
+        decor_personnel = agent.lexique_personnel.setdefault("decor", {})
         portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
 
         def visible(pos):
@@ -1675,60 +1720,65 @@ class MondeDynamique2D:
         candidats = []
         for plante in self.grille_plantes.proches(agent.pos, portee):
             cle = f"DECOR_{plante.id}"
-            if cle not in connaissances_decor and visible(plante.pos):
+            if cle not in decor_personnel and visible(plante.pos):
                 candidats.append((
                     plante.pos, cle, f"plante ({plante.id})",
                     [c / 255.0 for c in plante.couleur],
-                    min(1.0, plante.taille / 4.5), 0.0, 0.0,
+                    min(1.0, plante.taille / 4.5), 0.0, 0.0, (1.0, 0.5),
                 ))
         for animal in self.grille_faune.proches(agent.pos, portee + 3.0):
             cle = f"DECOR_ANIMAL_{animal.id}"
-            if cle not in connaissances_decor and visible(animal.pos):
+            if cle not in decor_personnel and visible(animal.pos):
                 couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
                 candidats.append((
                     animal.pos, cle, f"faune {animal.espece}", couleur,
                     min(1.0, animal.taille / 1.5),
-                    0.90 if animal.carnivore else 0.45, 0.85,
+                    0.90 if animal.carnivore else 0.45, 0.85, (1.0, 0.5),
                 ))
         for ob in self.grille_obstacles.proches(agent.pos, portee):
             cle = f"DECOR_OBSTACLE_{ob.id}"
-            if cle not in connaissances_decor and visible(ob.pos):
+            if cle not in decor_personnel and visible(ob.pos):
                 couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
                 candidats.append((
                     ob.pos, cle, f"obstacle {ob.type}", couleur,
-                    min(1.0, ob.rayon / 9.0), 0.0, 0.0,
+                    min(1.0, ob.rayon / 9.0), 0.0, 0.0, (1.0, 0.5),
                 ))
         for zone in self.zones:
             cle = f"DECOR_ZONE_{zone.id}"
-            if cle in connaissances_decor:
+            if cle in decor_personnel:
                 continue
             dist_zone = _distance(agent.pos, zone.centre)
             if dist_zone <= max(portee, zone.rayon * 0.45):
                 candidats.append((
                     zone.centre, cle, f"zone {zone.nom}",
                     [c / 255.0 for c in zone.couleur], 1.0, 0.0, 0.0,
+                    (1.0, 0.10),
                 ))
         if not candidats:
             return
-        pos_cible, cle, categorie, couleur, taille_norm, mouv, depl = min(
+        pos_cible, cle, categorie, couleur, taille_norm, mouv, depl, forme = min(
             candidats,
             key=lambda item: _distance_sq(item[0], agent.pos),
         )
-        capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl)
-        if categorie.startswith("plante"):
-            type_decor = "plante"
-        else:
-            type_decor = categorie
-        mots = self._nom_decor_tribal(tribu_locale, type_decor, capteur)
-        connaissances_decor[cle] = {
-            "mots": mots,
-            "capteur": capteur,
-            "categorie": categorie,
-            "pos": (float(pos_cible[0]), float(pos_cible[1])),
-        }
+        capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl, forme=forme)
+        mots = self._nom_decor_tribal(tribu_locale, categorie, capteur)
+        if cle not in connaissances_decor:
+            connaissances_decor[cle] = {
+                "id": cle,
+                "mots": list(mots),
+                "capteur": list(capteur),
+                "categorie": categorie,
+                "pos": (float(pos_cible[0]), float(pos_cible[1])),
+                "observateur_id": agent.id,
+                "tour_observation": int(self.tour),
+            }
         tribu_locale.enregistrer_memoire(capteur, mots, [])
+        self._enregistrer_lexique_individuel_decor(
+            agent, tribu_locale, cle, categorie, capteur, mots
+        )
         self.logs.append(
-            f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : '{' '.join(mots)}' ({cle})"
+            f"[T{self.tour}] Kiklos {agent.id + 1} nomme le décor : "
+            f"'{ ' '.join(mots) }' ({cle})"
         )
 
     def step(self):
