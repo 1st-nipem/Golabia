@@ -46,3 +46,22 @@ def test_composition_reutilise_les_mots_des_categories_perceptuelles():
     )
     assert premier[1] == second[1]
     assert len(tribu.lexique["couleur"]) == 1
+
+
+
+def test_direction_proche_de_la_frontiere_circulaire_reste_identique():
+    perception = PerceptionCategorielle()
+    a = perception.categoriser(capteur(deplacement=0.99))[4]
+    b = perception.categoriser(capteur(deplacement=0.01))[4]
+    assert a == b
+
+
+def test_les_categories_sensorielles_ne_sont_pas_transmises_entre_tribus():
+    monde = MondeDynamique2D(parametres={"nb_tribus": 2, "kiklos_par_tribu": 2})
+    tribu_a, tribu_b = monde.tribus
+    tribu_a.apprendre("couleur", "couleur_vert_0", "nf")
+    tribu_a.partager_avec(tribu_b)
+    assert "couleur_vert_0" not in tribu_b.lexique.get("couleur", {})
+
+    tribu_b.heriter_lexique(tribu_a)
+    assert "couleur_vert_0" not in tribu_b.lexique.get("couleur", {})
