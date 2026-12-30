@@ -7,6 +7,7 @@ import random
 import numpy as np
 
 from src.constantes import CAPACITE_TRIBU, HOME_POS, RAYON_TERRITOIRE_TRIBU, SEUIL_DENSITE_TRIBU
+from src.perception import CATEGORIES_PERCEPTUELLES, PerceptionCategorielle
 
 
 class _BoundedList(list):
@@ -69,6 +70,7 @@ class Tribu:
         self.dictionnaire_objets = {}
         self.dictionnaire_elements = {}
         self.prototypes_sensoriels = _BoundedList(256)
+        self.perception_categorielle = PerceptionCategorielle()
         self.nb_zero_shot = 0
         self.cerveau = None
         self.optimizer = None
@@ -101,12 +103,22 @@ class Tribu:
     def retirer(self, agent_id):
         self.membres.discard(agent_id)
 
+    def categoriser_perception(self, capteur, observer=True):
+        """Catégories sensorielles propres à cette tribu."""
+        if not hasattr(self, "perception_categorielle"):
+            self.perception_categorielle = PerceptionCategorielle()
+        return self.perception_categorielle.categoriser(capteur, observer=observer)
+
     def apprendre(self, categorie, attribut, mot):
         self.lexique.setdefault(str(categorie), {})[str(attribut)] = str(mot)
 
     def heriter_lexique(self, autre):
         """Copie le vocabulaire fondateur sans partager les dictionnaires mutables."""
-        self.lexique = {categorie: dict(entrees) for categorie, entrees in autre.lexique.items()}
+        self.lexique = {
+            categorie: dict(entrees)
+            for categorie, entrees in autre.lexique.items()
+            if categorie not in CATEGORIES_PERCEPTUELLES
+        }
         self.lexique_partage = self.lexique
 
     def enregistrer_memoire(self, capteur, mots, phrase_nav):
@@ -123,6 +135,10 @@ class Tribu:
         if autre.id == self.id:
             return
         for categorie, entrees in self.lexique.items():
+            # Les catégories sensorielles sont culturelles et non comparables
+            # entre deux tribus qui ont développé des prototypes différents.
+            if categorie in CATEGORIES_PERCEPTUELLES:
+                continue
             for attribut, mot in entrees.items():
                 autre.apprendre(categorie, attribut, mot)
 

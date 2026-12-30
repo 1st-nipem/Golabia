@@ -1066,6 +1066,10 @@ class MondeDynamique2D:
 
     def nouveau_mot_2_lettres(self, tribu=None):
         utilises = {mot.lower() for mot in self.tous_mots_valides(tribu)}
+        if tribu is not None:
+            for entrees in tribu.lexique.values():
+                for valeur in entrees.values():
+                    utilises.update(mot.lower() for mot in str(valeur).split())
         membres = tribu.membres if tribu is not None else set()
         for rumeur in self.rumeurs:
             connus = rumeur.get("connue_par", {rumeur.get("auteur")})
@@ -1079,22 +1083,22 @@ class MondeDynamique2D:
     def composer_phrase_5_mots(self, capteur_vec, references=None, tribu=None):
         if tribu is not None:
             tribu.prototypes_sensoriels.append(capteur_vec)
-        seuils = self.seuils_adaptatifs(tribu)
+            cles = tribu.categoriser_perception(capteur_vec, observer=True)
+            mots = []
+            for categorie, cle in zip(
+                ("forme", "couleur", "taille", "mouvement", "deplacement"), cles
+            ):
+                mot = tribu.lexique.get(categorie, {}).get(cle)
+                if mot is None:
+                    mot = self.nouveau_mot_2_lettres(tribu)
+                    tribu.apprendre(categorie, cle, mot)
+                mots.append(mot)
+            return mots
+
+        seuils = self.seuils_adaptatifs(None)
         v = np.array(capteur_vec, dtype=np.float32)
         mots = [None, None, None, None, None]
-        if references is None:
-            if tribu is None:
-                sources = []
-            else:
-                membres = tribu.membres
-                rumeurs_connues = [
-                    rumeur for rumeur in self.rumeurs
-                    if rumeur.get("connue_par", {rumeur.get("auteur")}).intersection(membres)
-                ]
-                sources = list(tribu.dictionnaire_objets.values()) + rumeurs_connues
-        else:
-            sources = references
-        for ref in sources:
+        for ref in references or ():
             r = np.array(ref["capteur"], dtype=np.float32)
             m_ref = ref["mots"]
             if mots[0] is None and _distance_generale(v[:2], r[:2]) <= seuils["forme"]:
@@ -1109,7 +1113,7 @@ class MondeDynamique2D:
                 mots[4] = m_ref[4]
         for idx in range(5):
             if mots[idx] is None:
-                mots[idx] = self.nouveau_mot_2_lettres(tribu)
+                mots[idx] = self.nouveau_mot_2_lettres()
         return mots
 
     def enregistrer_apprentissage(self, mots_maj, capteur_vec, chemin_aller, agent=None,
@@ -1118,24 +1122,27 @@ class MondeDynamique2D:
         phrase_nav = ["ALLER"] + mots_maj + ["HOME"] + chemin_aller + ["VOIR"] + mots_maj + ["RETOUR"] + retour + ["HOME", "EOS"]
         if agent is None:
             return
-        if attributs:
-            categories = ("forme", "couleur", "taille", "mouvement", "deplacement")
-            for categorie, attribut, mot in zip(categories, attributs, mots_maj):
+        tribu = self._tribu_par_id(agent.tribu_id)
+        if tribu is not None and attributs:
+            cles = tribu.categoriser_perception(capteur_vec, observer=False)
+            for categorie, cle, mot in zip(
+                ("forme", "couleur", "taille", "mouvement", "deplacement"),
+                cles, mots_maj,
+            ):
+                mot_local = tribu.lexique.get(categorie, {}).get(cle, str(mot))
                 entrees = agent.lexique_personnel.setdefault(categorie, {})
-                cle = str(attribut)
                 entree = entrees.get(cle)
                 if entree is None:
                     entrees[cle] = {
-                        "mot": str(mot), "origine": str(origine),
+                        "mot": mot_local, "origine": str(origine),
                         "rencontres": 1, "maitrise": 0.25,
                     }
                 else:
-                    entree["mot"] = str(mot)
+                    entree["mot"] = mot_local
                     entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
                     entree["maitrise"] = min(
                         1.0, float(entree.get("maitrise", 0.25)) + 0.25
                     )
-        tribu = self._tribu_par_id(agent.tribu_id)
         if tribu is not None:
             tribu.enregistrer_memoire(
                 capteur_vec, mots_maj, phrase_nav if chemin_aller else []
@@ -1146,9 +1153,20 @@ class MondeDynamique2D:
         for obj_id, entree in sorted(source.dictionnaire_objets.items()):
             if obj_id in destination.dictionnaire_objets:
                 continue
+            capteur = list(entree.get("capteur", ()))
+            cles = destination.categoriser_perception(capteur, observer=True)
+            mots_locaux = []
+            for categorie, cle in zip(
+                ("forme", "couleur", "taille", "mouvement", "deplacement"), cles
+            ):
+                mot = destination.lexique.get(categorie, {}).get(cle)
+                if mot is None:
+                    mot = self.nouveau_mot_2_lettres(destination)
+                    destination.apprendre(categorie, cle, mot)
+                mots_locaux.append(mot)
             copie = {
-                "mots": list(entree.get("mots", ())),
-                "capteur": list(entree.get("capteur", ())),
+                "mots": mots_locaux,
+                "capteur": capteur,
                 "humain": entree.get("humain", ""),
             }
             destination.dictionnaire_objets[obj_id] = copie
@@ -1438,8 +1456,10 @@ class MondeDynamique2D:
                 f"{capteur[6]:.2f}",
                 f"{capteur[7]:.2f}",
             )
-            for categorie, attribut, mot in zip(categories, attributs, mots):
-                tribu.apprendre(categorie, attribut, mot)
+            cles = tribu.categoriser_perception(capteur, observer=False)
+            for categorie, cle, mot in zip(categories, cles, mots):
+                if cle not in tribu.lexique.get(categorie, {}):
+                    tribu.apprendre(categorie, cle, mot)
             self.enregistrer_apprentissage(
                 mots, capteur, [], agent=observateur, attributs=attributs,
                 origine="rencontre intertribale",
@@ -1607,7 +1627,7 @@ class MondeDynamique2D:
             {"capteur": capteur_connu, "mots": mots_connus}
             for capteur_connu, mots_connus in tribu.memoire_visuelle
         ]
-        mots = self.composer_phrase_5_mots(capteur, references=references)
+        mots = self.composer_phrase_5_mots(capteur, references=references, tribu=tribu)
         tribu.apprendre("decor", type_decor, " ".join(mots))
         return mots
 
@@ -1744,11 +1764,13 @@ class MondeDynamique2D:
                                         "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                     }
                                     tribu_locale.nb_zero_shot += 1
-                                    for categorie, attribut, mot in zip(
+                                    cles = tribu_locale.categoriser_perception(capteur_vec, observer=False)
+                                    for categorie, cle, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
-                                        (f_n, c_n, t_n, m_n, d_n), mots_dec,
+                                        cles, mots_dec,
                                     ):
-                                        tribu_locale.apprendre(categorie, attribut, mot)
+                                        if cle not in tribu_locale.lexique.get(categorie, {}):
+                                            tribu_locale.apprendre(categorie, cle, mot)
                                     self.enregistrer_apprentissage(
                                         mots_dec, capteur_vec, chemin, agent=ag,
                                         attributs=obj_info["attributs"], origine="découvert",
@@ -1764,11 +1786,13 @@ class MondeDynamique2D:
                                         "capteur": list(capteur_vec),
                                         "humain": f"{f_n[:3]}+{c_n}+{t_n[:3]}+{m_n[:4]}+{d_n[:4]}",
                                     }
-                                    for categorie, attribut, mot in zip(
+                                    cles = tribu_locale.categoriser_perception(capteur_vec, observer=False)
+                                    for categorie, cle, mot in zip(
                                         ("forme", "couleur", "taille", "mouvement", "deplacement"),
-                                        (f_n, c_n, t_n, m_n, d_n), mots_valides,
+                                        cles, mots_valides,
                                     ):
-                                        tribu_locale.apprendre(categorie, attribut, mot)
+                                        if cle not in tribu_locale.lexique.get(categorie, {}):
+                                            tribu_locale.apprendre(categorie, cle, mot)
                                     self.enregistrer_apprentissage(
                                         mots_valides, capteur_vec, chemin, agent=ag,
                                         attributs=(f_n, c_n, t_n, m_n, d_n), origine="transmis",
