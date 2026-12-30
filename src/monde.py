@@ -1133,12 +1133,39 @@ class MondeDynamique2D:
                 entrees = agent.lexique_personnel.setdefault(categorie, {})
                 entree = entrees.get(cle)
                 if entree is None:
+                    mode_acquisition = (
+                        "transmission" if origine == "transmis"
+                        else "observation_individu_etranger"
+                        if origine == "rencontre intertribale"
+                        else "observation_directe"
+                        if origine == "observation directe"
+                        else "apprentissage"
+                    )
                     entrees[cle] = {
-                        "mot": mot_local, "origine": str(origine),
-                        "rencontres": 1, "maitrise": 0.25,
+                        "mot": mot_local,
+                        "origine": str(origine),
+                        "mode_acquisition": mode_acquisition,
+                        "source_information": (
+                            "tribu_etrangere" if origine == "transmis"
+                            else "individu_etranger"
+                            if origine == "rencontre intertribale"
+                            else "environnement"
+                        ),
+                        "observateur_id": agent.id,
+                        "rencontres": 1,
+                        "maitrise": 0.25,
                     }
                 else:
                     entree["mot"] = mot_local
+                    entree["origine"] = str(origine)
+                    entree["mode_acquisition"] = (
+                        "transmission" if origine == "transmis"
+                        else "observation_individu_etranger"
+                        if origine == "rencontre intertribale"
+                        else "observation_directe"
+                        if origine == "observation directe"
+                        else "apprentissage"
+                    )
                     entree["rencontres"] = int(entree.get("rencontres", 1)) + 1
                     entree["maitrise"] = min(
                         1.0, float(entree.get("maitrise", 0.25)) + 0.25

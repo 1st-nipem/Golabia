@@ -1,5 +1,6 @@
 """Catégorisation perceptuelle progressive et indépendante par tribu."""
 from __future__ import annotations
+
 import colorsys
 import math
 
@@ -7,16 +8,19 @@ CATEGORIES_PERCEPTUELLES = ("forme", "couleur", "taille", "mouvement", "deplacem
 
 
 class PerceptionCategorielle:
-    """Regroupe les micro-variations et affine localement les catégories avec l'expérience."""
+    """Regroupe les variations mineures et spécialise les catégories par expérience."""
 
     SEUILS_INITIAUX = {
-        "forme": 0.12, "couleur": 0.095, "taille": 0.10,
+        "forme": 0.12, "couleur": 0.105, "taille": 0.10,
         "mouvement": 0.10, "deplacement": 0.12,
     }
     OBSERVATIONS_PROMOTION = 3
     MAX_ATTENTES_PAR_CARACTERISTIQUE = 32
     FACTEUR_AFFINAGE_MAX = 0.30
     EXPOSITIONS_AFFINAGE = 30
+    NOMS_COULEURS = ("rouge", "orange", "jaune", "vert",
+                     "turquoise", "bleu", "violet", "rose")
+    CENTRES_TEINTE = (0.0, 0.08, 0.16, 0.33, 0.50, 0.62, 0.75, 0.90)
 
     def __init__(self):
         self.centres = {nom: [] for nom in CATEGORIES_PERCEPTUELLES}
@@ -28,27 +32,44 @@ class PerceptionCategorielle:
         v = [float(x) for x in capteur]
         if len(v) < 8:
             raise ValueError("Une signature perceptuelle doit contenir 8 valeurs.")
-        return {"forme": tuple(v[:2]), "couleur": tuple(max(0.0, min(1.0, x)) for x in v[2:5]),
-                "taille": (v[5],), "mouvement": (v[6],), "deplacement": (v[7],)}
+        return {
+            "forme": tuple(v[:2]),
+            "couleur": tuple(max(0.0, min(1.0, x)) for x in v[2:5]),
+            "taille": (v[5],), "mouvement": (v[6],), "deplacement": (v[7],),
+        }
 
-    @staticmethod
-    def _distance(nom, a, b):
+    @classmethod
+    def _indice_couleur(cls, rgb):
+        hue = colorsys.rgb_to_hsv(*rgb)[0]
+        return min(
+            range(len(cls.CENTRES_TEINTE)),
+            key=lambda i: min(abs(hue - cls.CENTRES_TEINTE[i]),
+                              1.0 - abs(hue - cls.CENTRES_TEINTE[i])),
+        )
+
+    @classmethod
+    def _distance(cls, nom, a, b):
         if nom == "couleur":
             ah, ass, av = colorsys.rgb_to_hsv(*a)
             bh, bss, bv = colorsys.rgb_to_hsv(*b)
             dh = abs(ah - bh)
             dh = min(dh, 1.0 - dh)
-            return math.sqrt((dh * 1.5) ** 2 + (ass - bss) ** 2 + (av - bv) ** 2)
+            # Deux familles de teinte différentes restent distinctes, même proches
+            # d'une frontière ; les nuances d'une même famille sont regroupées.
+            separation = 0.16 if cls._indice_couleur(a) != cls._indice_couleur(b) else 0.0
+            return math.sqrt((dh * 0.65) ** 2 + (ass - bss) ** 2
+                             + (av - bv) ** 2 + separation ** 2)
+        if nom == "forme":
+            # Le nombre de sommets doit peser davantage : triangle et carré
+            # ne doivent pas fusionner simplement parce que leurs codes sont proches.
+            return max(abs(a[0] - b[0]) * 2.5, abs(a[1] - b[1]))
         if nom == "deplacement":
             delta = abs(a[0] - b[0])
             return min(delta, 1.0 - delta)
         return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
     def _region(self, nom, valeur):
-        if nom == "couleur":
-            hue = colorsys.rgb_to_hsv(*valeur)[0]
-            return str(int(hue * 12.0) % 12)
-        return "global"
+        return str(self._indice_couleur(valeur)) if nom == "couleur" else "global"
 
     def _seuil(self, nom, valeur):
         n = self.expositions[nom].get(self._region(nom, valeur), 0)
@@ -63,8 +84,7 @@ class PerceptionCategorielle:
             angle_b = valeur[0] * 2.0 * math.pi
             x = (n * math.cos(angle_a) + math.cos(angle_b)) / (n + 1)
             y = (n * math.sin(angle_a) + math.sin(angle_b)) / (n + 1)
-            moyenne = (math.atan2(y, x) / (2.0 * math.pi)) % 1.0
-            centre["valeur"] = (moyenne,)
+            centre["valeur"] = ((math.atan2(y, x) / (2.0 * math.pi)) % 1.0,)
         else:
             centre["valeur"] = tuple(
                 (a * n + b) / (n + 1)
@@ -72,8 +92,20 @@ class PerceptionCategorielle:
             )
         centre["observations"] = n + 1
 
-    @staticmethod
-    def _etiquette(nom, valeur):
+    @classmethod
+    def _etiquette(cls, nom, valeur):
+        if nom == "forme":
+            sommets = 3 + round(max(0.0, min(1.0, valeur[0])) * 13)
+            courbure = valeur[1]
+            if sommets <= 3:
+                return "triangle"
+            if sommets == 4:
+                return "carre"
+            if sommets == 8:
+                return "octogone"
+            if sommets >= 13 and courbure >= 0.25:
+                return "rond"
+            return "polygone"
         if nom == "taille":
             v = valeur[0]
             if v < 0.15:
@@ -81,17 +113,12 @@ class PerceptionCategorielle:
             if v < 0.32:
                 return "petit"
             if v < 0.68:
-                return "normal"
+                return "moyen"
             if v < 0.84:
                 return "grand"
-            if v < 0.95:
-                return "tres_grand"
-            return "tres_tres_grand"
+            return "tres_grand"
         if nom == "couleur":
-            hue = colorsys.rgb_to_hsv(*valeur)[0]
-            noms = ("rouge", "orange", "jaune", "jaune_vert", "vert", "turquoise",
-                    "cyan", "bleu", "indigo", "violet", "magenta", "rose")
-            return noms[int(hue * 12.0) % 12]
+            return cls.NOMS_COULEURS[cls._indice_couleur(valeur)]
         if nom == "mouvement":
             v = valeur[0]
             return "immobile" if v < 0.15 else ("lent" if v < 0.65 else "rapide")
@@ -99,7 +126,7 @@ class PerceptionCategorielle:
             directions = ("ouest", "nord_ouest", "nord", "nord_est",
                           "est", "sud_est", "sud", "sud_ouest")
             return directions[int(round(valeur[0] * 8.0)) % 8]
-        return "prototype"
+        return "inconnu"
 
     def categoriser(self, capteur, observer=True):
         valeurs = self._valeurs(capteur)
@@ -130,7 +157,10 @@ class PerceptionCategorielle:
                 else:
                     self._actualiser(nom, candidat, valeur)
                 if candidat["observations"] >= self.OBSERVATIONS_PROMOTION:
-                    centres.append({"valeur": candidat["valeur"], "observations": candidat["observations"]})
+                    centres.append({
+                        "valeur": candidat["valeur"],
+                        "observations": candidat["observations"],
+                    })
                     attentes.remove(candidat)
                     index = len(centres) - 1
                 else:
