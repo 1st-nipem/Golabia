@@ -49,9 +49,9 @@ def randomiser_valeurs_creation(kind, values, rng=None):
     rng = rng or random
     choix = {
         "objet": {
-            "forme": ["rond", "carre", "triangle"],
-            "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
-            "taille": ["petit", "grand"],
+            "forme": ["carre", "rond", "triangle", "rectangle_fin", "hexagone", "etoile"],
+            "couleur": ["rouge_cerise", "rouge_framboise", "bordeaux", "orange", "jaune", "vert_pomme", "vert_emeraude", "turquoise", "cyan", "bleu_ciel", "bleu_cobalt", "bleu_marine", "violet", "magenta", "rose", "marron", "noir", "blanc"],
+            "taille": ["tres_petit", "petit", "moyen", "grand", "tres_grand"],
             "mouvement": ["statique", "oscille", "vibre"],
             "deplacement": ["immobile", "lent", "rapide"],
         },
@@ -437,22 +437,29 @@ def run_pygame():
     def draw_object(surface, obj, rect):
         x, y = world_to_screen(obj["pos"], rect)
         shape, _, size_name, _, _ = obj["attributs"]
-        radius = 8 if size_name == "petit" else 12
+        radius = {"tres_petit": 5, "petit": 7, "moyen": 10,
+                  "grand": 13, "tres_grand": 16}.get(size_name, 10)
         color = tuple(max(0, min(255, int(c * 255))) for c in obj["rgb"])
         known = obj["id"] in monde.dictionnaire_objets
         selected = obj["id"] == selected_id
         border = (20, 25, 34) if known else (115, 122, 132)
         width = 3 if selected else (2 if known else 1)
-        if shape == "carre":
-            pygame.draw.rect(surface, color, (x-radius, y-radius, radius*2, radius*2))
-            pygame.draw.rect(surface, border, (x-radius, y-radius, radius*2, radius*2), width)
-        elif shape == "triangle":
-            pts = [(x, y-radius-2), (x-radius-2, y+radius), (x+radius+2, y+radius)]
-            pygame.draw.polygon(surface, color, pts)
-            pygame.draw.polygon(surface, border, pts, width)
-        else:
+        if shape == "rectangle_fin":
+            rect = pygame.Rect(x - radius, y - max(3, radius // 3), radius * 2, max(6, radius * 2 // 3))
+            pygame.draw.rect(surface, color, rect)
+            pygame.draw.rect(surface, border, rect, width)
+        elif shape == "rond":
             pygame.draw.circle(surface, color, (x, y), radius)
             pygame.draw.circle(surface, border, (x, y), radius, width)
+        else:
+            nb_sommets = {"triangle": 3, "carre": 4, "hexagone": 6, "etoile": 10}.get(shape, 4)
+            points = []
+            for index in range(nb_sommets):
+                angle = -math.pi / 2 + index * 2 * math.pi / nb_sommets
+                rayon_point = radius if shape != "etoile" or index % 2 == 0 else radius * 0.42
+                points.append((x + math.cos(angle) * rayon_point, y + math.sin(angle) * rayon_point))
+            pygame.draw.polygon(surface, color, points)
+            pygame.draw.polygon(surface, border, points, width)
         # Les noms appris restent dans la mémoire des tribus, mais ne sont
         # plus affichés au-dessus des éléments du monde.
 
@@ -1807,9 +1814,9 @@ def run_pygame():
                                 values = creation_dialog["values"]
                                 if field_key in ("forme", "couleur", "mouvement", "deplacement", "type", "gene_chronotype", "gene_regime_alimentaire", "couleur_tribu") or (field_key == "taille" and creation_dialog["kind"] == "objet"):
                                     choices = {
-                                        "forme": ["rond", "carre", "triangle"],
-                                        "couleur": ["rouge_cerise", "rouge_framboise", "bleu_cobalt", "bleu_ciel", "jaune_or", "vert_emeraude"],
-                                        "taille": ["petit", "grand"],
+                                        "forme": ["carre", "rond", "triangle", "rectangle_fin", "hexagone", "etoile"],
+                                        "couleur": ["rouge_cerise", "rouge_framboise", "bordeaux", "orange", "jaune", "vert_pomme", "vert_emeraude", "turquoise", "cyan", "bleu_ciel", "bleu_cobalt", "bleu_marine", "violet", "magenta", "rose", "marron", "noir", "blanc"],
+                                        "taille": ["tres_petit", "petit", "moyen", "grand", "tres_grand"],
                                         "mouvement": ["statique", "oscille", "vibre"],
                                         "deplacement": ["immobile", "lent", "rapide"],
                                         "type": ["rocher", "eau"],
