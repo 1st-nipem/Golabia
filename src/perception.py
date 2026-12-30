@@ -18,9 +18,14 @@ class PerceptionCategorielle:
     MAX_ATTENTES_PAR_CARACTERISTIQUE = 32
     FACTEUR_AFFINAGE_MAX = 0.30
     EXPOSITIONS_AFFINAGE = 30
-    NOMS_COULEURS = ("rouge", "orange", "jaune", "vert",
-                     "turquoise", "bleu", "violet", "rose")
-    CENTRES_TEINTE = (0.0, 0.07, 0.14, 0.33, 0.48, 0.60, 0.75, 0.90)
+    NOMS_COULEURS = (
+        "rouge", "orange", "jaune", "vert_pomme", "vert", "turquoise",
+        "cyan", "bleu", "bleu_marine", "violet", "magenta", "rose",
+    )
+    CENTRES_TEINTE = (
+        0.0, 0.07, 0.14, 0.25, 0.33, 0.45,
+        0.52, 0.60, 0.67, 0.75, 0.86, 0.94,
+    )
     SIGNATURES_FORMES = {
         "triangle": (0.00, 0.0), "carre": (0.20, 0.0),
         "rectangle_fin": (0.40, 0.0), "hexagone": (0.60, 0.0),
