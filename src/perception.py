@@ -132,6 +132,37 @@ class PerceptionCategorielle:
             valeur = valeurs[nom]
             seuil = self._seuil(nom, valeur)
             centres = self.centres[nom]
+            etiquette_voulue = self._etiquette(nom, valeur)
+
+            # Forme, couleur et taille sont des familles sémantiques stables.
+            # Une observation ne doit jamais être rabattue sur une famille
+            # différente (ex. triangle -> rond, blanc -> jaune) pendant
+            # l'attente de promotion des variantes progressives.
+            if nom in {"forme", "couleur", "taille"}:
+                candidats = [
+                    i for i, centre in enumerate(centres)
+                    if centre.get("etiquette") == etiquette_voulue
+                ]
+                if candidats:
+                    index = min(
+                        candidats,
+                        key=lambda i: self._distance(nom, valeur, centres[i]["valeur"]),
+                    )
+                    if observer:
+                        self._actualiser(nom, centres[index], valeur)
+                else:
+                    centres.append({
+                        "valeur": valeur,
+                        "observations": 1,
+                        "etiquette": etiquette_voulue,
+                    })
+                    index = len(centres) - 1
+                if observer:
+                    region = self._region(nom, valeur)
+                    self.expositions[nom][region] = self.expositions[nom].get(region, 0) + 1
+                resultats.append(f"{nom}_{etiquette_voulue}_{index}")
+                continue
+
             distances = [self._distance(nom, valeur, c["valeur"]) for c in centres]
             if distances and min(distances) <= seuil:
                 index = distances.index(min(distances))
@@ -139,7 +170,7 @@ class PerceptionCategorielle:
                     self._actualiser(nom, centres[index], valeur)
             elif not centres:
                 centres.append({"valeur": valeur, "observations": 1,
-                                "etiquette": self._etiquette(nom, valeur)})
+                                "etiquette": etiquette_voulue})
                 index = 0
             elif not observer:
                 index = distances.index(min(distances))
