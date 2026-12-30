@@ -1709,6 +1709,9 @@ class MondeDynamique2D:
         if tribu_locale is None:
             return
         connaissances_decor = tribu_locale.dictionnaire_elements
+        # Le dictionnaire tribal partage l'identité des éléments, mais chaque
+        # Kiklos doit pouvoir observer et nommer personnellement chaque élément.
+        decor_personnel = agent.lexique_personnel.setdefault("decor", {})
         portee = agent.genome.rayon_perception_effectif(self.luminosite(), PERCEPTION_RADIUS)
 
         def visible(pos):
@@ -1717,7 +1720,7 @@ class MondeDynamique2D:
         candidats = []
         for plante in self.grille_plantes.proches(agent.pos, portee):
             cle = f"DECOR_{plante.id}"
-            if cle not in connaissances_decor and visible(plante.pos):
+            if cle not in decor_personnel and visible(plante.pos):
                 candidats.append((
                     plante.pos, cle, f"plante ({plante.id})",
                     [c / 255.0 for c in plante.couleur],
@@ -1725,7 +1728,7 @@ class MondeDynamique2D:
                 ))
         for animal in self.grille_faune.proches(agent.pos, portee + 3.0):
             cle = f"DECOR_ANIMAL_{animal.id}"
-            if cle not in connaissances_decor and visible(animal.pos):
+            if cle not in decor_personnel and visible(animal.pos):
                 couleur = (0.65, 0.32, 0.22) if animal.carnivore else (0.30, 0.57, 0.33)
                 candidats.append((
                     animal.pos, cle, f"faune {animal.espece}", couleur,
@@ -1734,7 +1737,7 @@ class MondeDynamique2D:
                 ))
         for ob in self.grille_obstacles.proches(agent.pos, portee):
             cle = f"DECOR_OBSTACLE_{ob.id}"
-            if cle not in connaissances_decor and visible(ob.pos):
+            if cle not in decor_personnel and visible(ob.pos):
                 couleur = (0.49, 0.50, 0.53) if ob.type == "rocher" else (0.19, 0.42, 0.74)
                 candidats.append((
                     ob.pos, cle, f"obstacle {ob.type}", couleur,
@@ -1742,7 +1745,7 @@ class MondeDynamique2D:
                 ))
         for zone in self.zones:
             cle = f"DECOR_ZONE_{zone.id}"
-            if cle in connaissances_decor:
+            if cle in decor_personnel:
                 continue
             dist_zone = _distance(agent.pos, zone.centre)
             if dist_zone <= max(portee, zone.rayon * 0.45):
@@ -1759,15 +1762,16 @@ class MondeDynamique2D:
         )
         capteur = self._capteur_element(couleur, taille_norm, mouv=mouv, depl=depl, forme=forme)
         mots = self._nom_decor_tribal(tribu_locale, categorie, capteur)
-        connaissances_decor[cle] = {
-            "id": cle,
-            "mots": list(mots),
-            "capteur": list(capteur),
-            "categorie": categorie,
-            "pos": (float(pos_cible[0]), float(pos_cible[1])),
-            "observateur_id": agent.id,
-            "tour_observation": int(self.tour),
-        }
+        if cle not in connaissances_decor:
+            connaissances_decor[cle] = {
+                "id": cle,
+                "mots": list(mots),
+                "capteur": list(capteur),
+                "categorie": categorie,
+                "pos": (float(pos_cible[0]), float(pos_cible[1])),
+                "observateur_id": agent.id,
+                "tour_observation": int(self.tour),
+            }
         tribu_locale.enregistrer_memoire(capteur, mots, [])
         self._enregistrer_lexique_individuel_decor(
             agent, tribu_locale, cle, categorie, capteur, mots
