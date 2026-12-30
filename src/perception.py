@@ -60,6 +60,35 @@ class PerceptionCategorielle:
         centre["valeur"] = tuple((a * n + b) / (n + 1) for a, b in zip(centre["valeur"], valeur))
         centre["observations"] = n + 1
 
+    @staticmethod
+    def _etiquette(nom, valeur):
+        if nom == "taille":
+            v = valeur[0]
+            if v < 0.15:
+                return "tres_petit"
+            if v < 0.32:
+                return "petit"
+            if v < 0.68:
+                return "normal"
+            if v < 0.84:
+                return "grand"
+            if v < 0.95:
+                return "tres_grand"
+            return "tres_tres_grand"
+        if nom == "couleur":
+            hue = colorsys.rgb_to_hsv(*valeur)[0]
+            noms = ("rouge", "orange", "jaune", "jaune_vert", "vert", "turquoise",
+                    "cyan", "bleu", "indigo", "violet", "magenta", "rose")
+            return noms[int(hue * 12.0) % 12]
+        if nom == "mouvement":
+            v = valeur[0]
+            return "immobile" if v < 0.15 else ("lent" if v < 0.65 else "rapide")
+        if nom == "deplacement":
+            directions = ("ouest", "nord_ouest", "nord", "nord_est",
+                          "est", "sud_est", "sud", "sud_ouest")
+            return directions[int(round(valeur[0] * 8.0)) % 8]
+        return "prototype"
+
     def categoriser(self, capteur, observer=True):
         valeurs = self._valeurs(capteur)
         resultats = []
@@ -95,5 +124,5 @@ class PerceptionCategorielle:
             if observer:
                 region = self._region(nom, valeur)
                 self.expositions[nom][region] = self.expositions[nom].get(region, 0) + 1
-            resultats.append(f"{nom}_{index}")
+            resultats.append(f"{nom}_{self._etiquette(nom, valeur)}_{index}")
         return tuple(resultats)
