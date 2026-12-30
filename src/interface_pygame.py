@@ -451,8 +451,12 @@ def run_pygame():
         elif shape == "rond":
             pygame.draw.circle(surface, color, (x, y), radius)
             pygame.draw.circle(surface, border, (x, y), radius, width)
+        elif shape == "carre":
+            rect = pygame.Rect(x - radius, y - radius, radius * 2, radius * 2)
+            pygame.draw.rect(surface, color, rect)
+            pygame.draw.rect(surface, border, rect, width)
         else:
-            nb_sommets = {"triangle": 3, "carre": 4, "hexagone": 6, "etoile": 10}.get(shape, 4)
+            nb_sommets = {"triangle": 3, "hexagone": 6, "etoile": 10}.get(shape, 4)
             points = []
             for index in range(nb_sommets):
                 angle = -math.pi / 2 + index * 2 * math.pi / nb_sommets
