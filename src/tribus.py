@@ -110,7 +110,9 @@ class Tribu:
         return self.perception_categorielle.categoriser(capteur, observer=observer)
 
     def apprendre(self, categorie, attribut, mot):
-        self.lexique.setdefault(str(categorie), {})[str(attribut)] = str(mot)
+        # Le lexique commun contient uniquement des mots validés, en majuscules.
+        mot_valide = str(mot).strip().upper()
+        self.lexique.setdefault(str(categorie), {})[str(attribut)] = mot_valide
 
     def heriter_lexique(self, autre):
         """Copie le vocabulaire fondateur sans partager les dictionnaires mutables."""
