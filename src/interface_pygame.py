@@ -565,6 +565,21 @@ def run_pygame():
                     value_img = cached_render(small, str(value), True, TEXT)
                     cst.blit(value_img, (px + 130, py))
                     py += 20
+                py += 8
+                pygame.draw.line(cst, (65, 74, 88), (px, py), (width - 18, py), 1)
+                py += 9
+                draw_text(cst, "NOMS DONNÉS", px, py, MUTED, small)
+                py += 22
+                appellations = noms_donnes_element_selectionne()
+                if appellations:
+                    for nom, origine in appellations:
+                        draw_text(cst, f"« {nom} »", px + 7, py, TEXT, tiny)
+                        py += 15
+                        draw_text(cst, f"Connu par : {origine}", px + 15, py, MUTED, tiny)
+                        py += 16
+                else:
+                    draw_text(cst, "Aucune appellation mémorisée.", px + 7, py, MUTED, tiny)
+                    py += 18
                 if selection and selection[0] == "kiklos":
                     registre = getattr(monde, "registre_agents", {agent.id: agent for agent in monde.agents})
                     agent_cible = registre.get(selection[1])
@@ -1122,6 +1137,64 @@ def run_pygame():
             infos_cache["rows"] = _calculer_infos_du_element_selectionne()
             infos_cache["key"] = cle
         return infos_cache["rows"]
+
+    def noms_donnes_element_selectionne():
+        """Rassemble les appellations connues de l'élément et leur provenance."""
+        if not selection:
+            return []
+        type_e, ident = selection
+        noms = []
+        if type_e == "kiklos":
+            registre = getattr(monde, "registre_agents", {a.id: a for a in monde.agents})
+            for observateur in registre.values():
+                if observateur.id == ident:
+                    continue
+                nom = getattr(observateur, "noms_kiklos_connus", {}).get(ident)
+                if nom:
+                    noms.append((str(nom), f"Kiklos {observateur.id + 1}"))
+            for tribu in monde.tribus:
+                nom = getattr(tribu, "noms_individus", {}).get(ident)
+                if nom:
+                    noms.append((str(nom), f"Tribu {tribu.nom}"))
+        else:
+            cle_decor = {
+                "plante": f"DECOR_{ident}",
+                "animal": f"DECOR_ANIMAL_{ident}",
+                "obstacle": f"DECOR_OBSTACLE_{ident}",
+                "zone": f"DECOR_ZONE_{ident}",
+            }.get(type_e)
+            if cle_decor:
+                for tribu in monde.tribus:
+                    entree = getattr(tribu, "dictionnaire_elements", {}).get(cle_decor)
+                    if entree:
+                        phrase = " ".join(str(mot) for mot in entree.get("mots", ())).strip()
+                        if phrase:
+                            noms.append((phrase, f"Tribu {tribu.nom}"))
+                registre = getattr(monde, "registre_agents", {a.id: a for a in monde.agents})
+                for observateur in registre.values():
+                    decor = getattr(observateur, "lexique_personnel", {}).get("decor", {})
+                    entree = decor.get(cle_decor)
+                    if entree:
+                        phrase = " ".join(str(mot) for mot in entree.get("mots", ())).strip()
+                        if phrase:
+                            noms.append((phrase, f"Kiklos {observateur.id + 1}"))
+            elif type_e == "objet":
+                entree = getattr(monde, "dictionnaire_objets", {}).get(ident, {})
+                mots = entree.get("mots", ())
+                if mots:
+                    noms.append((" ".join(str(mot) for mot in mots), "Mémoire collective"))
+                humain = entree.get("humain")
+                if humain:
+                    noms.append((str(humain), "Description initiale"))
+        uniques = []
+        vus = set()
+        for nom, origine in noms:
+            nom = " ".join(nom.split())
+            cle_nom = (nom.casefold(), origine)
+            if nom and cle_nom not in vus:
+                vus.add(cle_nom)
+                uniques.append((nom, origine))
+        return uniques
 
     def dessiner_arbre_genealogique(surface, px, x, width, py, agent_id):
         """Affiche tous les ascendants et descendants connus du Kiklos sélectionné."""
