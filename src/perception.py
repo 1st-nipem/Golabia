@@ -18,9 +18,14 @@ class PerceptionCategorielle:
     MAX_ATTENTES_PAR_CARACTERISTIQUE = 32
     FACTEUR_AFFINAGE_MAX = 0.30
     EXPOSITIONS_AFFINAGE = 30
-    NOMS_COULEURS = ("rouge", "orange", "jaune", "vert",
-                     "turquoise", "bleu", "violet", "rose")
-    CENTRES_TEINTE = (0.0, 0.07, 0.14, 0.33, 0.48, 0.60, 0.75, 0.90)
+    NOMS_COULEURS = (
+        "rouge", "orange", "jaune", "vert_pomme", "vert", "turquoise",
+        "cyan", "bleu", "bleu_marine", "violet", "magenta", "rose",
+    )
+    CENTRES_TEINTE = (
+        0.0, 0.07, 0.14, 0.25, 0.33, 0.45,
+        0.52, 0.60, 0.67, 0.75, 0.86, 0.94,
+    )
     SIGNATURES_FORMES = {
         "triangle": (0.00, 0.0), "carre": (0.20, 0.0),
         "rectangle_fin": (0.40, 0.0), "hexagone": (0.60, 0.0),
@@ -132,6 +137,37 @@ class PerceptionCategorielle:
             valeur = valeurs[nom]
             seuil = self._seuil(nom, valeur)
             centres = self.centres[nom]
+            etiquette_voulue = self._etiquette(nom, valeur)
+
+            # Forme, couleur et taille sont des familles sémantiques stables.
+            # Une observation ne doit jamais être rabattue sur une famille
+            # différente (ex. triangle -> rond, blanc -> jaune) pendant
+            # l'attente de promotion des variantes progressives.
+            if nom in {"forme", "couleur", "taille"}:
+                candidats = [
+                    i for i, centre in enumerate(centres)
+                    if centre.get("etiquette") == etiquette_voulue
+                ]
+                if candidats:
+                    index = min(
+                        candidats,
+                        key=lambda i: self._distance(nom, valeur, centres[i]["valeur"]),
+                    )
+                    if observer:
+                        self._actualiser(nom, centres[index], valeur)
+                else:
+                    centres.append({
+                        "valeur": valeur,
+                        "observations": 1,
+                        "etiquette": etiquette_voulue,
+                    })
+                    index = len(centres) - 1
+                if observer:
+                    region = self._region(nom, valeur)
+                    self.expositions[nom][region] = self.expositions[nom].get(region, 0) + 1
+                resultats.append(f"{nom}_{etiquette_voulue}_{index}")
+                continue
+
             distances = [self._distance(nom, valeur, c["valeur"]) for c in centres]
             if distances and min(distances) <= seuil:
                 index = distances.index(min(distances))
@@ -139,7 +175,7 @@ class PerceptionCategorielle:
                     self._actualiser(nom, centres[index], valeur)
             elif not centres:
                 centres.append({"valeur": valeur, "observations": 1,
-                                "etiquette": self._etiquette(nom, valeur)})
+                                "etiquette": etiquette_voulue})
                 index = 0
             elif not observer:
                 index = distances.index(min(distances))
