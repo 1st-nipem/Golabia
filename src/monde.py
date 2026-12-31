@@ -69,23 +69,33 @@ class _JournalPersistant(_BoundedList):
 
     def __init__(self, maxlen, dossier="logs"):
         super().__init__(maxlen)
-        os.makedirs(dossier, exist_ok=True)
-        horodatage = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        self.chemin_fichier = os.path.abspath(os.path.join(dossier, f"golabia_{horodatage}.log"))
+        self.chemin_fichier = None
         self.erreur_ecriture = None
-        with open(self.chemin_fichier, "a", encoding="utf-8") as fichier:
-            fichier.write(f"Journal Golabia — démarrage {datetime.now().isoformat(timespec='seconds')}\n")
-            fichier.flush()
+        try:
+            os.makedirs(dossier, exist_ok=True)
+            horodatage = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            self.chemin_fichier = os.path.abspath(
+                os.path.join(dossier, f"golabia_{horodatage}.log")
+            )
+            with open(self.chemin_fichier, "a", encoding="utf-8") as fichier:
+                fichier.write(
+                    f"Journal Golabia — démarrage {datetime.now().isoformat(timespec='seconds')}\n"
+                )
+                fichier.flush()
+        except OSError as erreur:
+            # La simulation reste utilisable même si le dossier n'est pas accessible.
+            self.erreur_ecriture = str(erreur)
 
     def append(self, item):
         super().append(item)
+        if self.chemin_fichier is None:
+            return
         try:
             with open(self.chemin_fichier, "a", encoding="utf-8") as fichier:
                 fichier.write(f"{item}\n")
                 fichier.flush()
             self.erreur_ecriture = None
         except OSError as erreur:
-            # Une panne de journalisation ne doit jamais interrompre la simulation.
             self.erreur_ecriture = str(erreur)
 
 
@@ -539,6 +549,10 @@ class MondeDynamique2D:
         self._metissages_tour = set()
         self._dernier_echange_visuel = {}
         self.logs = _JournalPersistant(2000)
+        if self.logs.chemin_fichier:
+            print(f"[JOURNAL GOLABIA] {self.logs.chemin_fichier}")
+        elif self.logs.erreur_ecriture:
+            print(f"[JOURNAL GOLABIA] impossible de créer le fichier : {self.logs.erreur_ecriture}")
 
     @property
     def dictionnaire_objets(self):
