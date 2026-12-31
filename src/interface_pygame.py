@@ -1190,13 +1190,18 @@ def run_pygame():
                         if phrase:
                             noms.append((phrase, f"Kiklos {observateur.id + 1}"))
             elif type_e == "objet":
-                entree = getattr(monde, "dictionnaire_objets", {}).get(ident, {})
-                mots = entree.get("mots", ())
-                if mots:
-                    noms.append((" ".join(str(mot) for mot in mots), "Mémoire collective"))
-                humain = entree.get("humain")
-                if humain:
-                    noms.append((str(humain), "Description initiale"))
+                # Ne pas utiliser monde.dictionnaire_objets ici : cette propriété
+                # agrège les registres et ne conserve que la première entrée trouvée.
+                # Chaque tribu peut avoir appris une appellation différente du même objet.
+                for tribu in monde.tribus:
+                    entree = getattr(tribu, "dictionnaire_objets", {}).get(ident)
+                    if not entree:
+                        continue
+                    mots = entree.get("mots", ())
+                    if mots:
+                        phrase = " ".join(str(mot) for mot in mots).strip()
+                        if phrase:
+                            noms.append((phrase, f"Tribu {tribu.nom}"))
         uniques = []
         vus = set()
         for nom, origine in noms:
