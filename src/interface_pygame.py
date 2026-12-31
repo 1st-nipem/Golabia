@@ -43,6 +43,20 @@ AGENT_COLORS = [(230, 55, 91), (55, 175, 112), (65, 112, 220),
                 (235, 137, 54), (145, 82, 190)]
 SHAPE_NAMES = {"rond": "circle", "carre": "square", "triangle": "triangle"}
 
+def noms_objet_par_tribu(monde, ident):
+    """Retourne chaque appellation connue de l'objet, avec sa tribu d'origine."""
+    noms = []
+    for tribu in getattr(monde, "tribus", ()):
+        entree = getattr(tribu, "dictionnaire_objets", {}).get(ident)
+        if not entree:
+            continue
+        mots = entree.get("mots", ())
+        phrase = " ".join(str(mot) for mot in mots).strip()
+        if phrase:
+            noms.append((phrase, f"Tribu {tribu.nom}"))
+    return noms
+
+
 
 def randomiser_valeurs_creation(kind, values, rng=None):
     """Randomise les paramètres d'un nouvel élément, sans modifier son effectif."""
@@ -1190,13 +1204,7 @@ def run_pygame():
                         if phrase:
                             noms.append((phrase, f"Kiklos {observateur.id + 1}"))
             elif type_e == "objet":
-                entree = getattr(monde, "dictionnaire_objets", {}).get(ident, {})
-                mots = entree.get("mots", ())
-                if mots:
-                    noms.append((" ".join(str(mot) for mot in mots), "Mémoire collective"))
-                humain = entree.get("humain")
-                if humain:
-                    noms.append((str(humain), "Description initiale"))
+                noms.extend(noms_objet_par_tribu(monde, ident))
         uniques = []
         vus = set()
         for nom, origine in noms:
