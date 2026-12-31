@@ -5,6 +5,7 @@ import math
 import os
 import random
 import time
+from datetime import datetime
 
 import numpy as np
 import torch
@@ -61,6 +62,41 @@ class _BoundedList(list):
     def __iadd__(self, items):
         self.extend(items)
         return self
+
+
+class _JournalPersistant(_BoundedList):
+    """Journal en mémoire pour l'interface et copie append-only sur disque."""
+
+    def __init__(self, maxlen, dossier="logs"):
+        super().__init__(maxlen)
+        self.chemin_fichier = None
+        self.erreur_ecriture = None
+        try:
+            os.makedirs(dossier, exist_ok=True)
+            horodatage = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            self.chemin_fichier = os.path.abspath(
+                os.path.join(dossier, f"golabia_{horodatage}.log")
+            )
+            with open(self.chemin_fichier, "a", encoding="utf-8") as fichier:
+                fichier.write(
+                    f"Journal Golabia — démarrage {datetime.now().isoformat(timespec='seconds')}\n"
+                )
+                fichier.flush()
+        except OSError as erreur:
+            # La simulation reste utilisable même si le dossier n'est pas accessible.
+            self.erreur_ecriture = str(erreur)
+
+    def append(self, item):
+        super().append(item)
+        if self.chemin_fichier is None:
+            return
+        try:
+            with open(self.chemin_fichier, "a", encoding="utf-8") as fichier:
+                fichier.write(f"{item}\n")
+                fichier.flush()
+            self.erreur_ecriture = None
+        except OSError as erreur:
+            self.erreur_ecriture = str(erreur)
 
 
 NB_MEMOIRES_NAV_ENTRAINEMENT = 50
@@ -138,6 +174,8 @@ class Agent:
         self.trajectoire_visuelle = [self.pos.copy()]
         self.energie = ENERGIE_INITIALE
         self.sante = SANTE_INITIALE
+        self.derniere_cause_sante = None
+        self.derniere_cause_sante_tour = None
         self.age = 0
         self.longevite = int(AGE_MAX_DEFAUT * (0.65 + 0.70 * self.genome.get("longevite")))
         self.duree_repos = int(DUREE_REPOS_BASE * (0.65 + 0.70 * self.genome.get("duree_repos")))
@@ -510,7 +548,11 @@ class MondeDynamique2D:
         self._priorite_recolte = {}
         self._metissages_tour = set()
         self._dernier_echange_visuel = {}
-        self.logs = _BoundedList(2000)
+        self.logs = _JournalPersistant(2000)
+        if self.logs.chemin_fichier:
+            print(f"[JOURNAL GOLABIA] {self.logs.chemin_fichier}")
+        elif self.logs.erreur_ecriture:
+            print(f"[JOURNAL GOLABIA] impossible de créer le fichier : {self.logs.erreur_ecriture}")
 
     @property
     def dictionnaire_objets(self):
@@ -674,7 +716,18 @@ class MondeDynamique2D:
                 tribu.morts_sante += 1
             cause = "de blessures (santé = 0)"
         agents_morts.append(agent)
-        self.logs.append(f"[T{self.tour}] Kiklos {agent.id + 1} mort {cause}")
+        nom_tribu = tribu.nom if tribu else f"tribu_id={agent.tribu_id}"
+        cause_detaillee = cause
+        if agent.age < agent.longevite and agent.energie > 0.0 and agent.sante <= 0.0:
+            cause_detaillee = f"santé épuisée ({agent.derniere_cause_sante or 'cause non identifiée'})"
+        x, y = float(agent.pos[0]), float(agent.pos[1])
+        self.logs.append(
+            f"[T{self.tour}] DÉCÈS | Kiklos={agent.id + 1} | tribu={nom_tribu} "
+            f"| cause={cause_detaillee} | âge={agent.age}/{agent.longevite} "
+            f"| énergie={agent.energie:.2f} | santé={agent.sante:.2f} "
+            f"| position=({x:.2f},{y:.2f}) | dernier_dégât={agent.derniere_cause_sante or 'aucun'} "
+            f"| tour_dernier_dégât={agent.derniere_cause_sante_tour or 'inconnu'}"
+        )
 
     def zone_at(self, pos):
         """Zone contenant la position (polygone), sinon la plus proche."""
@@ -1504,10 +1557,14 @@ class MondeDynamique2D:
                 degats = 5.0 + 7.0 * agressivite
                 if puissance >= defense:
                     cible.sante = max(0.0, cible.sante - degats * (1.0 - 0.45 * cible.genome.get("defense")))
+                    cible.derniere_cause_sante = "combat inter-Kiklos"
+                    cible.derniere_cause_sante_tour = self.tour
                     cible.energie = max(0.0, cible.energie - 2.0)
                     cible.emotions.calme = max(0.0, cible.emotions.calme - 0.10)
             else:
                 cible.sante = max(0.0, cible.sante - (4.0 + 8.0 * agressivite))
+                cible.derniere_cause_sante = "attaque de faune"
+                cible.derniere_cause_sante_tour = self.tour
                 cible.energie = max(0.0, cible.energie - 1.5)
             self.logs.append(f"[T{self.tour}] Kiklos K{attaquant.id + 1} attaque {('K' + str(cible.id + 1)) if type_cible == 'kiklos' else cible.espece}")
             attaquant.cooldown_combat = 12
@@ -1604,6 +1661,8 @@ class MondeDynamique2D:
                 cible.energie = max(0.0, cible.energie - transfert)
                 degats = 12.0 * cible.genome.get("taille") * (1.0 - 0.45 * cible.genome.get("defense"))
                 cible.sante = max(0.0, cible.sante - degats)
+                cible.derniere_cause_sante = "prédation par un Kiklos"
+                cible.derniere_cause_sante_tour = self.tour
                 gain = transfert * (0.65 if carnivore else 0.40)
                 chasseur.energie = min(ENERGIE_MAX, chasseur.energie + gain)
                 cible.emotions.calme = max(0.0, cible.emotions.calme - 0.12)
@@ -2061,11 +2120,15 @@ class MondeDynamique2D:
             # Les Kiklos très carnivores subissent aussi les effets d'une famine prolongée.
             if ag.genome.get("regime_alimentaire") >= 0.75 and ag.energie < 15.0:
                 ag.sante = max(0.0, ag.sante - 0.08)
+                ag.derniere_cause_sante = "famine prolongée"
+                ag.derniere_cause_sante_tour = self.tour
             tolerance_temp, tolerance_hum = ag.genome.tolerances_climatiques()
             depassement = max(0.0, abs(zone.temperature - 0.5) - tolerance_temp,
                               abs(zone.humidite - 0.5) - tolerance_hum)
             if dist_home > ag.home_radius and depassement > 0.0:
                 ag.sante = max(0.0, ag.sante - DEGATS_CLIMAT_PAR_PAS * (1.0 + 4.0 * depassement))
+                ag.derniere_cause_sante = "exposition climatique"
+                ag.derniere_cause_sante_tour = self.tour
             if not ag.est_vivant():
                 self._constater_deces(ag, agents_morts)
             ag.trajectoire_visuelle.append(ag.pos.copy())
