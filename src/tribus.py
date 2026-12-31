@@ -1,6 +1,7 @@
 """Identités collectives, signatures perceptibles, territoires et lexiques locaux."""
 from __future__ import annotations
 
+import copy
 import math
 import random
 
@@ -115,13 +116,27 @@ class Tribu:
         self.lexique.setdefault(str(categorie), {})[str(attribut)] = mot_valide
 
     def heriter_lexique(self, autre):
-        """Copie le vocabulaire fondateur sans partager les dictionnaires mutables."""
+        """Transmet le lexique et les catégories acquises, sans partager d'état mutable.
+
+        Les prototypes confirmés sont copiés au moment de l'essaimage : la nouvelle
+        tribu retrouve donc les mêmes clés lexicales, puis peut spécialiser ses
+        propres catégories indépendamment. Les observations en attente, mémoires,
+        dictionnaires d'objets et modèles neuronaux ne sont pas hérités.
+        """
         self.lexique = {
             categorie: dict(entrees)
             for categorie, entrees in autre.lexique.items()
-            if categorie not in CATEGORIES_PERCEPTUELLES
         }
         self.lexique_partage = self.lexique
+
+        perception_parent = getattr(autre, "perception_categorielle", None)
+        if perception_parent is not None:
+            self.perception_categorielle = copy.deepcopy(perception_parent)
+            # Une variante observée une ou deux fois n'est pas encore une
+            # connaissance validée : elle ne doit pas être transmise.
+            self.perception_categorielle.attentes = {
+                categorie: [] for categorie in CATEGORIES_PERCEPTUELLES
+            }
 
     def enregistrer_memoire(self, capteur, mots, phrase_nav):
         """Stocke les observations et trajets propres à cette tribu."""
